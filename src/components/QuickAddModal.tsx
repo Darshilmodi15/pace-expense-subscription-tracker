@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { X } from 'lucide-react';
 import {
   EXPENSE_CATEGORIES,
@@ -17,6 +17,8 @@ export const QuickAddModal: React.FC = () => {
     editingTransaction,
     closeQuickAdd,
     saveTransaction,
+    recordAccountTransfer,
+    workspaceMode,
     today,
     state,
     t,
@@ -24,12 +26,19 @@ export const QuickAddModal: React.FC = () => {
 
   const lang = state.preferences.language;
 
+  const workspaceAccounts = useMemo(
+    () => state.accounts.filter((a) => a.workspace === workspaceMode),
+    [state.accounts, workspaceMode]
+  );
+
   const [type, setType] = useState<TransactionType>('expense');
   const [date, setDate] = useState<string>(today);
   const [category, setCategory] = useState<TransactionCategory>('Food');
   const [amountRaw, setAmountRaw] = useState<string>('');
   const [note, setNote] = useState<string>('');
   const [recurring, setRecurring] = useState<boolean>(false);
+  const [accountId, setAccountId] = useState<string>('');
+  const [transferToAccountId, setTransferToAccountId] = useState<string>('');
   const [errors, setErrors] = useState<Record<string, string>>({});
 
   useEffect(() => {
@@ -41,6 +50,10 @@ export const QuickAddModal: React.FC = () => {
       setAmountRaw(formatPaiseForInput(editingTransaction.amountPaise));
       setNote(editingTransaction.note);
       setRecurring(editingTransaction.recurring);
+      setAccountId(editingTransaction.accountId ?? workspaceAccounts[0]?.id ?? '');
+      setTransferToAccountId(
+        editingTransaction.transferToAccountId ?? workspaceAccounts[1]?.id ?? ''
+      );
     } else {
       setType('expense');
       setDate(today);
@@ -48,9 +61,11 @@ export const QuickAddModal: React.FC = () => {
       setAmountRaw('');
       setNote('');
       setRecurring(false);
+      setAccountId(workspaceAccounts[0]?.id ?? '');
+      setTransferToAccountId(workspaceAccounts[1]?.id ?? '');
     }
     setErrors({});
-  }, [quickAddOpen, editingTransaction, today]);
+  }, [quickAddOpen, editingTransaction, today, workspaceAccounts]);
 
   useEffect(() => {
     if (!quickAddOpen) return;
@@ -67,9 +82,13 @@ export const QuickAddModal: React.FC = () => {
     setType(nextType);
     if (nextType === 'income') {
       setCategory('Income');
-    } else if (category === 'Income') {
+    } else if (nextType === 'transfer') {
+      setCategory('Transfer');
+      setRecurring(false);
+    } else if (category === 'Income' || category === 'Transfer') {
       setCategory('Food');
     }
+    setErrors({});
   };
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -85,11 +104,19 @@ export const QuickAddModal: React.FC = () => {
       nextErrors.amount = t('errPositiveAmount');
     }
 
-    if (type === 'income' && category !== 'Income') {
-      nextErrors.category = t('errCategoryMismatch');
-    }
-    if (type === 'expense' && !EXPENSE_CATEGORIES.includes(category as ExpenseCategory)) {
-      nextErrors.category = t('errCategoryMismatch');
+    if (type === 'transfer') {
+      if (!accountId || !transferToAccountId) {
+        nextErrors.transfer = 'Select both source and destination accounts.';
+      } else if (accountId === transferToAccountId) {
+        nextErrors.transfer = 'Source and destination accounts must be different.';
+      }
+    } else {
+      if (type === 'income' && category !== 'Income') {
+        nextErrors.category = t('errCategoryMismatch');
+      }
+      if (type === 'expense' && !EXPENSE_CATEGORIES.includes(category as ExpenseCategory)) {
+        nextErrors.category = t('errCategoryMismatch');
+      }
     }
 
     if (Object.keys(nextErrors).length > 0) {
@@ -97,19 +124,36 @@ export const QuickAddModal: React.FC = () => {
       return;
     }
 
+    if (type === 'transfer' && !editingTransaction) {
+      const ok = recordAccountTransfer({
+        fromAccountId: accountId,
+        toAccountId: transferToAccountId,
+        amountPaise: amountPaise!,
+        date,
+        note,
+      });
+      if (ok) closeQuickAdd();
+      return;
+    }
+
     saveTransaction(
       {
         date,
         type,
-        category,
+        category: type === 'transfer' ? 'Transfer' : category,
         amountPaise: amountPaise!,
         note: note.trim(),
-        recurring,
+        recurring: type === 'transfer' ? false : recurring,
+        workspace: workspaceMode,
+        accountId: accountId || undefined,
+        transferToAccountId: type === 'transfer' ? transferToAccountId || undefined : undefined,
       },
       editingTransaction?.id
     );
     closeQuickAdd();
   };
+
+  const canTransfer = workspaceAccounts.length >= 2;
 
   return (
     <div
@@ -146,11 +190,11 @@ export const QuickAddModal: React.FC = () => {
             <span className="block text-xs font-medium text-[#4B5563] dark:text-[#9AA3B2] mb-1.5">
               {t('fieldType')}
             </span>
-            <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-[#EEF1F5] dark:bg-[#1C2028]">
+            <div className="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-[#EEF1F5] dark:bg-[#1C2028]">
               <button
                 type="button"
                 onClick={() => handleTypeChange('expense')}
-                className={`min-h-[40px] rounded-lg text-sm font-semibold transition-colors cursor-pointer ${
+                className={`min-h-[40px] rounded-lg text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
                   type === 'expense'
                     ? 'bg-white dark:bg-[#2A303C] text-[#10141B] dark:text-[#F3F5F8] shadow-xs'
                     : 'text-[#6B7280] dark:text-[#9AA3B2]'
@@ -161,13 +205,25 @@ export const QuickAddModal: React.FC = () => {
               <button
                 type="button"
                 onClick={() => handleTypeChange('income')}
-                className={`min-h-[40px] rounded-lg text-sm font-semibold transition-colors cursor-pointer ${
+                className={`min-h-[40px] rounded-lg text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
                   type === 'income'
                     ? 'bg-white dark:bg-[#2A303C] text-[#0A875D] dark:text-[#2EE6A6] shadow-xs'
                     : 'text-[#6B7280] dark:text-[#9AA3B2]'
                 }`}
               >
                 {t('income')}
+              </button>
+              <button
+                type="button"
+                disabled={!canTransfer}
+                onClick={() => handleTypeChange('transfer')}
+                className={`min-h-[40px] rounded-lg text-xs sm:text-sm font-semibold transition-colors cursor-pointer disabled:opacity-40 ${
+                  type === 'transfer'
+                    ? 'bg-white dark:bg-[#2A303C] text-sky-600 dark:text-sky-400 shadow-xs'
+                    : 'text-[#6B7280] dark:text-[#9AA3B2]'
+                }`}
+              >
+                {t('transfer')}
               </button>
             </div>
           </div>
@@ -227,37 +283,120 @@ export const QuickAddModal: React.FC = () => {
             </div>
           </div>
 
-          {/* Category */}
-          <div>
-            <label
-              htmlFor="tx-category"
-              className="block text-xs font-medium text-[#4B5563] dark:text-[#9AA3B2] mb-1.5"
-            >
-              {t('fieldCategory')}
-            </label>
-            <select
-              id="tx-category"
-              value={category}
-              disabled={type === 'income'}
-              onChange={(e) => setCategory(e.target.value as TransactionCategory)}
-              className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-[#F6F7F9] dark:bg-[#1C2028] border border-[#E4E7EC] dark:border-[#2C323E] text-sm text-[#10141B] dark:text-[#F3F5F8] disabled:opacity-70"
-            >
-              {type === 'income' ? (
-                <option value="Income">{translateCategory(lang, 'Income')}</option>
-              ) : (
-                EXPENSE_CATEGORIES.map((cat) => (
-                  <option key={cat} value={cat}>
-                    {translateCategory(lang, cat)}
-                  </option>
-                ))
+          {type === 'transfer' ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label
+                  htmlFor="tx-from-account"
+                  className="block text-xs font-medium text-[#4B5563] dark:text-[#9AA3B2] mb-1.5"
+                >
+                  From Account
+                </label>
+                <select
+                  id="tx-from-account"
+                  value={accountId}
+                  onChange={(e) => {
+                    setAccountId(e.target.value);
+                    setErrors((prev) => ({ ...prev, transfer: '' }));
+                  }}
+                  className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-[#F6F7F9] dark:bg-[#1C2028] border border-[#E4E7EC] dark:border-[#2C323E] text-sm text-[#10141B] dark:text-[#F3F5F8]"
+                >
+                  {workspaceAccounts.map((acc) => (
+                    <option key={acc.id} value={acc.id}>
+                      {acc.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label
+                  htmlFor="tx-to-account"
+                  className="block text-xs font-medium text-[#4B5563] dark:text-[#9AA3B2] mb-1.5"
+                >
+                  To Account
+                </label>
+                <select
+                  id="tx-to-account"
+                  value={transferToAccountId}
+                  onChange={(e) => {
+                    setTransferToAccountId(e.target.value);
+                    setErrors((prev) => ({ ...prev, transfer: '' }));
+                  }}
+                  className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-[#F6F7F9] dark:bg-[#1C2028] border border-[#E4E7EC] dark:border-[#2C323E] text-sm text-[#10141B] dark:text-[#F3F5F8]"
+                >
+                  {workspaceAccounts.map((acc) => (
+                    <option key={acc.id} value={acc.id}>
+                      {acc.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              {errors.transfer && (
+                <p role="alert" className="sm:col-span-2 text-xs text-rose-600 dark:text-rose-400">
+                  {errors.transfer}
+                </p>
               )}
-            </select>
-            {errors.category && (
-              <p role="alert" className="mt-1 text-xs text-rose-600 dark:text-rose-400">
-                {errors.category}
-              </p>
-            )}
-          </div>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {/* Category */}
+              <div>
+                <label
+                  htmlFor="tx-category"
+                  className="block text-xs font-medium text-[#4B5563] dark:text-[#9AA3B2] mb-1.5"
+                >
+                  {t('fieldCategory')}
+                </label>
+                <select
+                  id="tx-category"
+                  value={category}
+                  disabled={type === 'income'}
+                  onChange={(e) => setCategory(e.target.value as TransactionCategory)}
+                  className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-[#F6F7F9] dark:bg-[#1C2028] border border-[#E4E7EC] dark:border-[#2C323E] text-sm text-[#10141B] dark:text-[#F3F5F8] disabled:opacity-70"
+                >
+                  {type === 'income' ? (
+                    <option value="Income">{translateCategory(lang, 'Income')}</option>
+                  ) : (
+                    EXPENSE_CATEGORIES.map((cat) => (
+                      <option key={cat} value={cat}>
+                        {translateCategory(lang, cat)}
+                      </option>
+                    ))
+                  )}
+                </select>
+                {errors.category && (
+                  <p role="alert" className="mt-1 text-xs text-rose-600 dark:text-rose-400">
+                    {errors.category}
+                  </p>
+                )}
+              </div>
+
+              {/* Account */}
+              {workspaceAccounts.length > 0 && (
+                <div>
+                  <label
+                    htmlFor="tx-account"
+                    className="block text-xs font-medium text-[#4B5563] dark:text-[#9AA3B2] mb-1.5"
+                  >
+                    Account
+                  </label>
+                  <select
+                    id="tx-account"
+                    value={accountId}
+                    onChange={(e) => setAccountId(e.target.value)}
+                    className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-[#F6F7F9] dark:bg-[#1C2028] border border-[#E4E7EC] dark:border-[#2C323E] text-sm text-[#10141B] dark:text-[#F3F5F8]"
+                  >
+                    <option value="">Unassigned</option>
+                    {workspaceAccounts.map((acc) => (
+                      <option key={acc.id} value={acc.id}>
+                        {acc.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Note */}
           <div>
@@ -270,7 +409,9 @@ export const QuickAddModal: React.FC = () => {
             <input
               id="tx-note"
               type="text"
-              placeholder={t('fieldNotePlaceholder')}
+              placeholder={
+                type === 'transfer' ? 'e.g. Monthly savings sweep' : t('fieldNotePlaceholder')
+              }
               value={note}
               onChange={(e) => setNote(e.target.value)}
               maxLength={140}
@@ -278,23 +419,25 @@ export const QuickAddModal: React.FC = () => {
             />
           </div>
 
-          {/* Recurring checkbox */}
-          <label className="flex items-start gap-3 p-3 rounded-xl bg-[#F6F7F9] dark:bg-[#1C2028] border border-[#E4E7EC] dark:border-[#252A34] cursor-pointer">
-            <input
-              type="checkbox"
-              checked={recurring}
-              onChange={(e) => setRecurring(e.target.checked)}
-              className="mt-0.5 w-4 h-4 accent-[#0A875D] dark:accent-[#2EE6A6]"
-            />
-            <div>
-              <span className="text-sm font-medium block text-[#10141B] dark:text-[#F3F5F8]">
-                {t('fieldRecurring')}
-              </span>
-              <span className="text-xs text-[#6B7280] dark:text-[#848E9F] leading-snug block mt-0.5">
-                {t('fieldRecurringHelp')}
-              </span>
-            </div>
-          </label>
+          {/* Recurring checkbox (only for expense/income) */}
+          {type !== 'transfer' && (
+            <label className="flex items-start gap-3 p-3 rounded-xl bg-[#F6F7F9] dark:bg-[#1C2028] border border-[#E4E7EC] dark:border-[#252A34] cursor-pointer">
+              <input
+                type="checkbox"
+                checked={recurring}
+                onChange={(e) => setRecurring(e.target.checked)}
+                className="mt-0.5 w-4 h-4 accent-[#0A875D] dark:accent-[#2EE6A6]"
+              />
+              <div>
+                <span className="text-sm font-medium block text-[#10141B] dark:text-[#F3F5F8]">
+                  {t('fieldRecurring')}
+                </span>
+                <span className="text-xs text-[#6B7280] dark:text-[#848E9F] leading-snug block mt-0.5">
+                  {t('fieldRecurringHelp')}
+                </span>
+              </div>
+            </label>
+          )}
 
           <div className="pt-2 flex items-center justify-end gap-3">
             <button

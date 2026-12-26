@@ -344,11 +344,12 @@ test('Demo data has warning & exceeded budgets, active/paused subs, and is idemp
   assert.equal(second.transactions.length, first.transactions.length);
   assert.equal(second.subscriptions.length, first.subscriptions.length);
 
-  const summary = evaluateAllBudgets(first.transactions, first.budgets, '2026-06');
+  const personalDemoTxs = first.transactions.filter((t) => (t.workspace ?? 'personal') === 'personal');
+  const summary = evaluateAllBudgets(personalDemoTxs, first.budgets, '2026-06');
   assert.ok(summary.alerts.some((a) => a.status === 'warning'), 'Demo should include at least one warning budget');
   assert.ok(summary.alerts.some((a) => a.status === 'exceeded'), 'Demo should include at least one exceeded budget');
 
-  const analytics = calculateAnalytics(first.transactions, today);
+  const analytics = calculateAnalytics(personalDemoTxs, today);
   assert.equal(analytics.insight.kind, 'category-increase');
 });
 
@@ -422,4 +423,199 @@ test('Simulated date change recalculates Safe-to-Spend days remaining and renewa
   assert.equal(getSubscriptionRenewalInfo(sub, '2026-06-15').urgency, 'due-soon');
   assert.equal(getSubscriptionRenewalInfo(sub, '2026-06-22').urgency, 'overdue');
 });
+
+// ---------------------------------------------------------------------------
+// 7. V2 PLATFORM TESTS: ACCOUNTS, TRANSFERS, GOALS, BILLS, BUSINESS & ENTITLEMENTS
+// ---------------------------------------------------------------------------
+
+import { calculateAccountBalances, validateTransferInput } from '../accounts';
+import { evaluateSavingsGoal } from '../goals';
+import { evaluateBill, markBillPaid } from '../bills';
+import { markInvoicePaid, reviewBusinessExpenseRequest } from '../business';
+import { checkEntitlement } from '../entitlements';
+import { searchWorkspaceRecords } from '../search';
+import { deriveWorkspaceNotifications } from '../notifications';
+import { buildFinancialReportModel } from '../pdfReport';
+import { validatePaceState } from '../../storage/storage';
+import type { Account, Bill, SavingsGoal } from '../types';
+
+test('Accounts & Transfers: internal transfers adjust balances without double-counting in budgets or analytics', () => {
+  const accounts: Account[] = [
+    { id: 'a1', name: 'Bank', kind: 'bank', institution: 'HDFC', openingBalancePaise: rupeesToPaise(50_000), workspace: 'personal', reconciledBalancePaise: rupeesToPaise(41_000) },
+    { id: 'a2', name: 'Cash', kind: 'cash', institution: 'Cash', openingBalancePaise: rupeesToPaise(5_000), workspace: 'personal' },
+  ];
+  const txs: Transaction[] = [
+    { id: 't1', date: '2026-06-05', type: 'expense', category: 'Food', amountPaise: rupeesToPaise(2_000), note: 'Groceries', recurring: false, accountId: 'a1' },
+    { id: 't2', date: '2026-06-06', type: 'transfer', category: 'Transfer', amountPaise: rupeesToPaise(10_000), note: 'ATM withdrawal', recurring: false, accountId: 'a1', transferToAccountId: 'a2' },
+  ];
+
+  assert.equal(validateTransferInput({ fromAccountId: 'a1', toAccountId: 'a1', amountPaise: 1000 }).ok, false);
+  assert.equal(validateTransferInput({ fromAccountId: 'a1', toAccountId: 'a2', amountPaise: 1000 }).ok, true);
+
+  const balances = calculateAccountBalances(accounts, txs, 'personal');
+  assert.equal(balances.summaries[0].currentBalancePaise, rupeesToPaise(38_000));
+  assert.equal(balances.summaries[1].currentBalancePaise, rupeesToPaise(15_000));
+  assert.equal(balances.netWorthPaise, rupeesToPaise(53_000));
+  assert.equal(balances.summaries[0].reconciliationDiscrepancyPaise, rupeesToPaise(3_000));
+
+  // Transfer MUST NOT count as expense or income in budgets or analytics
+  const budgetEval = evaluateBudgetForMonth(txs, rupeesToPaise(20_000), '2026-06');
+  assert.equal(budgetEval.spentPaise, rupeesToPaise(2_000));
+  const analytics = calculateAnalytics(txs, '2026-06-15');
+  assert.equal(analytics.totalExpensePaise, rupeesToPaise(2_000));
+  assert.equal(analytics.totalIncomePaise, 0);
+});
+
+test('Savings Goals: computes progress, completion estimate, and on-track vs behind status', () => {
+  const goal: SavingsGoal = {
+    id: 'g1',
+    name: 'Emergency Fund',
+    description: 'Reserve',
+    targetAmountPaise: rupeesToPaise(100_000),
+    targetDate: '2026-10-15',
+    monthlyCommitmentPaise: rupeesToPaise(20_000),
+    contributions: [
+      { id: 'c1', date: '2026-05-01', amountPaise: rupeesToPaise(40_000), note: 'Seed' },
+      { id: 'c2', date: '2026-06-01', amountPaise: rupeesToPaise(10_000), note: 'Top up' },
+    ],
+  };
+
+  const ev = evaluateSavingsGoal(goal, '2026-06-15');
+  assert.equal(ev.savedPaise, rupeesToPaise(50_000));
+  assert.equal(ev.progressPercent, 50);
+  assert.equal(ev.status, 'on_track');
+
+  const behindGoal: SavingsGoal = { ...goal, monthlyCommitmentPaise: rupeesToPaise(5_000) };
+  assert.equal(evaluateSavingsGoal(behindGoal, '2026-06-15').status, 'behind');
+});
+
+test('Bills: marks recurring bill paid, logs linked expense, and advances due date cleanly', () => {
+  const bill: Bill = {
+    id: 'b1',
+    name: 'Society Dues',
+    amountPaise: rupeesToPaise(4_200),
+    dueDate: '2026-06-18',
+    category: 'Bills',
+    recurrence: 'monthly',
+    status: 'unpaid',
+    workspace: 'personal',
+  };
+
+  assert.equal(evaluateBill(bill, '2026-06-15').urgency, 'due-soon');
+  const paid = markBillPaid(bill, '2026-06-15', 'tx-bill-1', 'demo-acc-hdfc');
+  assert.equal(paid.ok, true);
+  assert.equal(paid.updatedBill?.dueDate, '2026-07-18');
+  assert.equal(paid.createdTransaction?.linkedBillId, 'b1');
+  assert.equal(paid.createdTransaction?.amountPaise, rupeesToPaise(4_200));
+});
+
+test('Business Approvals: enforces RBAC, blocks self-approval, posts linked transaction & audit event', () => {
+  const demo = buildDemoDataset('2026-06-15');
+  const pending = demo.business.expenseRequests.find((r) => r.status === 'pending')!;
+  const employee = demo.business.teamMembers.find((m) => m.id === pending.submittedByMemberId)!;
+  const manager = demo.business.teamMembers.find((m) => m.role === 'finance_manager')!;
+
+  // Employee cannot approve
+  const empAttempt = reviewBusinessExpenseRequest({
+    request: pending,
+    reviewer: employee,
+    decision: 'approved',
+    comment: 'Self approve',
+    today: '2026-06-15',
+    newTransactionId: 'tx-fail',
+    newAuditId: 'aud-fail',
+  });
+  assert.equal(empAttempt.ok, false);
+
+  // Manager cannot self-approve their own submission
+  const selfReq = { ...pending, submittedByMemberId: manager.id };
+  const selfAttempt = reviewBusinessExpenseRequest({
+    request: selfReq,
+    reviewer: manager,
+    decision: 'approved',
+    comment: 'Own request',
+    today: '2026-06-15',
+    newTransactionId: 'tx-fail-2',
+    newAuditId: 'aud-fail-2',
+  });
+  assert.equal(selfAttempt.ok, false);
+  assert.ok(selfAttempt.error?.includes('Separation of duties'));
+
+  // Valid manager approval creates linked transaction + immutable audit event
+  const okRes = reviewBusinessExpenseRequest({
+    request: pending,
+    reviewer: manager,
+    decision: 'approved',
+    comment: 'Approved within Q2 budget',
+    today: '2026-06-15',
+    newTransactionId: 'tx-biz-ok',
+    newAuditId: 'aud-biz-ok',
+    businessAccountId: 'demo-acc-biz-current',
+  });
+  assert.equal(okRes.ok, true);
+  assert.equal(okRes.updatedRequest?.status, 'approved');
+  assert.equal(okRes.createdTransaction?.workspace, 'business');
+  assert.equal(okRes.auditEvent?.action, 'expense.approved');
+
+  // Invoice settlement creates linked income transaction
+  const receivable = demo.business.invoices.find((i) => i.direction === 'receivable')!;
+  const invPaid = markInvoicePaid({
+    invoice: receivable,
+    actor: manager,
+    today: '2026-06-15',
+    newTransactionId: 'tx-inv-1',
+    newAuditId: 'aud-inv-1',
+  });
+  assert.equal(invPaid.ok, true);
+  assert.equal(invPaid.createdTransaction?.type, 'income');
+  assert.equal(invPaid.updatedInvoice?.status, 'paid');
+});
+
+test('Entitlements, Workspace-Scoped Search, Notifications, PDF Report Model & v1->v2 Storage Migration', () => {
+  assert.equal(checkEntitlement('free', 'pdf_reports').allowed, false);
+  assert.equal(checkEntitlement('free', 'pdf_reports').requiredPlan, 'personal_pro');
+  assert.equal(checkEntitlement('personal_pro', 'business_workspace').allowed, false);
+  assert.equal(checkEntitlement('business', 'business_workspace').allowed, true);
+  assert.equal(checkEntitlement('business', 'approval_workflows').allowed, true);
+
+  const state = createInitialDemoState();
+  const demoToday = state.transactions.find((t) => t.id === 'demo-tx-m0-inc-1')?.date ?? '2026-06-15';
+  // Workspace isolation in global search
+  const personalHits = searchWorkspaceRecords(state, 'Northstar', 'personal');
+  const businessHits = searchWorkspaceRecords(state, 'Northstar', 'business');
+  assert.equal(personalHits.length, 0);
+  assert.ok(businessHits.length > 0);
+
+  // Notifications derive real alerts
+  const personalNotifs = deriveWorkspaceNotifications(state, demoToday, 'personal');
+  assert.ok(personalNotifs.length > 0);
+  const businessNotifs = deriveWorkspaceNotifications(state, demoToday, 'business');
+  assert.ok(businessNotifs.some((n) => n.targetScreen === 'business_approvals'));
+
+  // PDF Report data assembly matches state
+  const report = buildFinancialReportModel(state, demoToday, 'personal');
+  assert.equal(report.currency, 'INR');
+  assert.ok(report.totalIncomePaise > 0);
+  assert.ok(report.budgetRows.length === 6);
+
+  // v1 -> v2 storage migration preserves user transactions without corruption error
+  const v1Payload = {
+    version: 1,
+    transactions: [
+      { id: 'legacy-1', date: '2026-06-01', type: 'expense', category: 'Food', amountPaise: 50000, note: 'Legacy lunch', recurring: false },
+    ],
+    subscriptions: [],
+    budgets: { overallMonthlyPaise: 1000000, categories: {} },
+    preferences: { theme: 'dark', fontSize: 'md', language: 'en', todayOverride: null },
+    initializedDemo: true,
+  };
+  const migrated = validatePaceState(v1Payload);
+  assert.equal(migrated.ok, true);
+  if (migrated.ok) {
+    assert.equal(migrated.state.version, 2);
+    assert.equal(migrated.state.transactions.length, 1);
+    assert.equal(migrated.state.transactions[0].id, 'legacy-1');
+  }
+});
+
 

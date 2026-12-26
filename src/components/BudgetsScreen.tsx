@@ -8,7 +8,7 @@ import { useApp } from '../contexts/AppContext';
 import { translateCategory } from '../i18n/translations';
 
 export const BudgetsScreen: React.FC = () => {
-  const { state, budgetsSummary, updateBudgets, t } = useApp();
+  const { state, activeBudgets, budgetsSummary, updateBudgets, t } = useApp();
   const lang = state.preferences.language;
 
   const [editing, setEditing] = useState(false);
@@ -25,18 +25,18 @@ export const BudgetsScreen: React.FC = () => {
 
   useEffect(() => {
     setOverallInput(
-      state.budgets.overallMonthlyPaise
-        ? formatPaiseForInput(state.budgets.overallMonthlyPaise)
+      activeBudgets.overallMonthlyPaise
+        ? formatPaiseForInput(activeBudgets.overallMonthlyPaise)
         : ''
     );
     const nextCats = {} as Record<ExpenseCategory, string>;
     for (const cat of EXPENSE_CATEGORIES) {
-      const v = state.budgets.categories[cat];
+      const v = activeBudgets.categories[cat];
       nextCats[cat] = v ? formatPaiseForInput(v) : '';
     }
     setCatInputs(nextCats);
     setFormError('');
-  }, [state.budgets, editing]);
+  }, [activeBudgets, editing]);
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();

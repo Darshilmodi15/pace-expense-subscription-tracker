@@ -4,12 +4,22 @@ export interface TranslationDictionary {
   // Navigation & Global
   navOverview: string;
   navTransactions: string;
+  navAccounts: string;
   navSubscriptions: string;
+  navBills: string;
+  navGoals: string;
   navBudgets: string;
   navAnalytics: string;
   navCalendar: string;
+  navReports: string;
+  navBusinessOverview: string;
+  navBusinessApprovals: string;
+  navBusinessInvoices: string;
+  navBusinessTeam: string;
   navSettings: string;
   navMore: string;
+  transfer: string;
+  catTransfer: string;
   addTransaction: string;
   addSubscription: string;
   shortcutHint: string;
@@ -286,12 +296,22 @@ export interface TranslationDictionary {
 const en: TranslationDictionary = {
   navOverview: 'Overview',
   navTransactions: 'Transactions',
+  navAccounts: 'Accounts',
   navSubscriptions: 'Subscriptions',
+  navBills: 'Bills',
+  navGoals: 'Savings Goals',
   navBudgets: 'Budgets',
   navAnalytics: 'Analytics',
   navCalendar: 'Calendar',
+  navReports: 'Reports',
+  navBusinessOverview: 'Business Pulse',
+  navBusinessApprovals: 'Approvals',
+  navBusinessInvoices: 'Invoices & Contacts',
+  navBusinessTeam: 'Team & Audit',
   navSettings: 'Settings',
   navMore: 'More',
+  transfer: 'Transfer',
+  catTransfer: 'Transfer',
   addTransaction: 'Add Transaction',
   addSubscription: 'Add Subscription',
   shortcutHint: 'Press N',
@@ -555,12 +575,22 @@ const en: TranslationDictionary = {
 const hi: TranslationDictionary = {
   navOverview: 'सारांश',
   navTransactions: 'लेन-देन',
+  navAccounts: 'खाते',
   navSubscriptions: 'सब्सक्रिप्शन',
+  navBills: 'बिल',
+  navGoals: 'बचत लक्ष्य',
   navBudgets: 'बजट',
   navAnalytics: 'विश्लेषण',
   navCalendar: 'कैलेंडर',
+  navReports: 'रिपोर्ट्स',
+  navBusinessOverview: 'व्यापार सारांश',
+  navBusinessApprovals: 'स्वीकृतियाँ',
+  navBusinessInvoices: 'इनवॉइस और संपर्क',
+  navBusinessTeam: 'टीम और ऑडिट',
   navSettings: 'सेटिंग्स',
   navMore: 'अधिक',
+  transfer: 'ट्रांसफर',
+  catTransfer: 'ट्रांसफर',
   addTransaction: 'लेन-देन जोड़ें',
   addSubscription: 'सब्सक्रिप्शन जोड़ें',
   shortcutHint: 'N दबाएँ',
@@ -824,12 +854,22 @@ const hi: TranslationDictionary = {
 const gu: TranslationDictionary = {
   navOverview: 'સારાંશ',
   navTransactions: 'વ્યવહારો',
+  navAccounts: 'ખાતાઓ',
   navSubscriptions: 'સબ્સ્ક્રિપ્શન',
+  navBills: 'બિલ',
+  navGoals: 'બચત લક્ષ્યો',
   navBudgets: 'બજેટ',
   navAnalytics: 'વિશ્લેષણ',
   navCalendar: 'કેલેન્ડર',
+  navReports: 'રિપોર્ટ્સ',
+  navBusinessOverview: 'વ્યાપાર સારાંશ',
+  navBusinessApprovals: 'મંજૂરીઓ',
+  navBusinessInvoices: 'ઇન્વૉઇસ અને સંપર્કો',
+  navBusinessTeam: 'ટીમ અને ઓડિટ',
   navSettings: 'સેટિંગ્સ',
   navMore: 'વધુ',
+  transfer: 'ટ્રાન્સફર',
+  catTransfer: 'ટ્રાન્સફર',
   addTransaction: 'વ્યવહાર ઉમેરો',
   addSubscription: 'સબ્સ્ક્રિપ્શન ઉમેરો',
   shortcutHint: 'N દબાવો',
@@ -1123,6 +1163,7 @@ export function translateCategory(lang: LanguageCode, category: TransactionCateg
     Bills: 'catBills',
     Other: 'catOther',
     Income: 'catIncome',
+    Transfer: 'catTransfer',
   };
   return translate(lang, map[category]);
 }

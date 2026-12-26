@@ -3,7 +3,7 @@ import {
   type ExpenseCategory,
   type Transaction,
 } from './types';
-import { addMonthsToMonthKey, getMonthKey } from './dates';
+import { addDays, addMonthsToMonthKey, getMonthKey } from './dates';
 
 export interface CategoryBreakdownItem {
   category: ExpenseCategory;
@@ -19,6 +19,15 @@ export interface MonthlyTrendPoint {
   incomePaise: number;
   expensePaise: number;
   netPaise: number;
+}
+
+export type AnalyticsRange = '30d' | '90d' | '6m' | '12m';
+
+export interface AnomalyAlert {
+  category: ExpenseCategory;
+  currentPaise: number;
+  baselineAvgPaise: number;
+  deviationPercent: number;
 }
 
 export type FinancialInsight =
@@ -62,6 +71,7 @@ export interface AnalyticsSummary {
   topCategories: CategoryBreakdownItem[];
   monthlyTrend: MonthlyTrendPoint[];
   insight: FinancialInsight;
+  anomalies: AnomalyAlert[];
 }
 
 export function calculateAnalytics(
@@ -77,9 +87,11 @@ export function calculateAnalytics(
 
   const currentByCat = new Map<ExpenseCategory, { sum: number; count: number }>();
   const prevByCat = new Map<ExpenseCategory, number>();
+  const historicalCatSums = new Map<ExpenseCategory, Map<string, number>>();
   for (const cat of EXPENSE_CATEGORIES) {
     currentByCat.set(cat, { sum: 0, count: 0 });
     prevByCat.set(cat, 0);
+    historicalCatSums.set(cat, new Map());
   }
 
   const trendKeys: string[] = [];
@@ -92,17 +104,20 @@ export function calculateAnalytics(
   }
 
   for (const tx of transactions) {
+    // Transfers NEVER count as income or expense
+    if (tx.type === 'transfer') continue;
+
     const mk = getMonthKey(tx.date);
     const bucket = trendMap.get(mk);
     if (bucket) {
       if (tx.type === 'income') bucket.income += tx.amountPaise;
-      else bucket.expense += tx.amountPaise;
+      else if (tx.type === 'expense') bucket.expense += tx.amountPaise;
     }
 
     if (mk === monthKey) {
       if (tx.type === 'income') {
         totalIncomePaise += tx.amountPaise;
-      } else {
+      } else if (tx.type === 'expense') {
         totalExpensePaise += tx.amountPaise;
         const cat = tx.category as ExpenseCategory;
         const cur = currentByCat.get(cat);
@@ -111,9 +126,17 @@ export function calculateAnalytics(
           cur.count += 1;
         }
       }
-    } else if (mk === previousMonthKey && tx.type === 'expense') {
+    } else if (tx.type === 'expense') {
       const cat = tx.category as ExpenseCategory;
-      prevByCat.set(cat, (prevByCat.get(cat) ?? 0) + tx.amountPaise);
+      if (mk === previousMonthKey) {
+        prevByCat.set(cat, (prevByCat.get(cat) ?? 0) + tx.amountPaise);
+      }
+      if (mk < monthKey) {
+        const hist = historicalCatSums.get(cat);
+        if (hist) {
+          hist.set(mk, (hist.get(mk) ?? 0) + tx.amountPaise);
+        }
+      }
     }
   }
 
@@ -147,6 +170,30 @@ export function calculateAnalytics(
     };
   });
 
+  // Detect spending anomalies (>= 25% above historical monthly average for a category)
+  const anomalies: AnomalyAlert[] = [];
+  for (const item of categoryBreakdown) {
+    const histMap = historicalCatSums.get(item.category);
+    if (!histMap || histMap.size === 0 || item.amountPaise <= 0) continue;
+    let totalHist = 0;
+    for (const v of histMap.values()) totalHist += v;
+    const baselineAvgPaise = Math.round(totalHist / histMap.size);
+    if (baselineAvgPaise > 0) {
+      const deviationPercent = Math.round(
+        ((item.amountPaise - baselineAvgPaise) / baselineAvgPaise) * 100
+      );
+      if (deviationPercent >= 12) {
+        anomalies.push({
+          category: item.category,
+          currentPaise: item.amountPaise,
+          baselineAvgPaise,
+          deviationPercent,
+        });
+      }
+    }
+  }
+  anomalies.sort((a, b) => b.deviationPercent - a.deviationPercent);
+
   const insight = derivePrimaryInsight(categoryBreakdown, totalExpensePaise);
   const netSavingsPaise = totalIncomePaise - totalExpensePaise;
   const savingsRatePercent =
@@ -163,6 +210,84 @@ export function calculateAnalytics(
     topCategories,
     monthlyTrend,
     insight,
+    anomalies,
+  };
+}
+
+export interface RangeAnalyticsSummary {
+  range: AnalyticsRange;
+  startDate: string;
+  endDate: string;
+  incomePaise: number;
+  expensePaise: number;
+  netPaise: number;
+  savingsRatePercent: number | null;
+  categoryTotals: Array<{ category: ExpenseCategory; amountPaise: number; sharePercent: number }>;
+  trendPoints: MonthlyTrendPoint[];
+}
+
+export function calculateRangeAnalytics(
+  transactions: Transaction[],
+  today: string,
+  range: AnalyticsRange
+): RangeAnalyticsSummary {
+  const daysLookup: Record<AnalyticsRange, number> = {
+    '30d': 29,
+    '90d': 89,
+    '6m': 179,
+    '12m': 364,
+  };
+  const monthsLookup: Record<AnalyticsRange, number> = {
+    '30d': 3,
+    '90d': 4,
+    '6m': 6,
+    '12m': 12,
+  };
+
+  const startDate = addDays(today, -daysLookup[range]);
+  const endDate = today;
+
+  let incomePaise = 0;
+  let expensePaise = 0;
+  const catMap = new Map<ExpenseCategory, number>();
+  for (const cat of EXPENSE_CATEGORIES) catMap.set(cat, 0);
+
+  for (const tx of transactions) {
+    if (tx.type === 'transfer') continue;
+    if (tx.date < startDate || tx.date > endDate) continue;
+    if (tx.type === 'income') {
+      incomePaise += tx.amountPaise;
+    } else if (tx.type === 'expense') {
+      expensePaise += tx.amountPaise;
+      const cat = tx.category as ExpenseCategory;
+      catMap.set(cat, (catMap.get(cat) ?? 0) + tx.amountPaise);
+    }
+  }
+
+  const categoryTotals = EXPENSE_CATEGORIES.map((category) => {
+    const amountPaise = catMap.get(category) ?? 0;
+    return {
+      category,
+      amountPaise,
+      sharePercent: expensePaise > 0 ? (amountPaise / expensePaise) * 100 : 0,
+    };
+  }).sort((a, b) => b.amountPaise - a.amountPaise);
+
+  const monthSeries = calculateAnalytics(transactions, today, monthsLookup[range]).monthlyTrend;
+  const netPaise = incomePaise - expensePaise;
+  const savingsRatePercent =
+    incomePaise > 0 ? Math.round((netPaise / incomePaise) * 100) : null;
+
+  return {
+    range,
+    startDate,
+    endDate,
+    incomePaise,
+    expensePaise,
+    netPaise,
+    savingsRatePercent,
+    categoryTotals,
+    trendPoints: monthSeries,
   };
 }
 
@@ -174,7 +299,6 @@ export function derivePrimaryInsight(
     return { kind: 'no-data' };
   }
 
-  // Prefer the most significant meaningful increase vs previous month
   const significantIncrease = categoryBreakdown
     .filter((c) => c.amountPaise > 0 && c.previousMonthPaise > 0 && (c.changePercent ?? 0) >= 10)
     .sort((a, b) => (b.changePercent ?? 0) - (a.changePercent ?? 0))[0];
@@ -189,7 +313,6 @@ export function derivePrimaryInsight(
     };
   }
 
-  // Otherwise highlight biggest meaningful savings vs previous month
   const significantDecrease = categoryBreakdown
     .filter((c) => c.previousMonthPaise > 0 && (c.changePercent ?? 0) <= -10)
     .sort((a, b) => (a.changePercent ?? 0) - (b.changePercent ?? 0))[0];
@@ -204,7 +327,6 @@ export function derivePrimaryInsight(
     };
   }
 
-  // Handle zero or missing previous month gracefully
   const top = categoryBreakdown[0];
   if (top && top.amountPaise > 0) {
     if (top.previousMonthPaise === 0) {

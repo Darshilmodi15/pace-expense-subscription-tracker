@@ -11,14 +11,18 @@ import {
   Trash2,
   Database,
   ShieldCheck,
+  Globe,
+  Sparkles,
 } from 'lucide-react';
 import {
   APP_VERSION,
   type FontSizePreference,
   type LanguageCode,
   type PaceState,
+  type PlanId,
   type ThemePreference,
 } from '../domain/types';
+import { PLAN_DEFINITIONS } from '../domain/entitlements';
 import { getTodayIST, isValidDateString } from '../domain/dates';
 import {
   parseAndValidateBackupJson,
@@ -36,11 +40,15 @@ const LANGUAGES: Array<{ code: LanguageCode; nativeName: string; englishName: st
   { code: 'gu', nativeName: 'ગુજરાતી', englishName: 'Gujarati' },
 ];
 
+const PLAN_ORDER: PlanId[] = ['free', 'personal_pro', 'business', 'enterprise'];
+
 export const SettingsScreen: React.FC = () => {
   const {
     state,
     today,
     isSimulatedDate,
+    setAppView,
+    setPlanPreview,
     setTheme,
     setFontSize,
     setLanguage,
@@ -108,14 +116,70 @@ export const SettingsScreen: React.FC = () => {
 
   return (
     <div className="space-y-6 max-w-4xl">
-      <div>
-        <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight">
-          {t('settingsTitle')}
-        </h1>
-        <p className="mt-1 text-sm text-[#4B5563] dark:text-[#9AA3B2]">
-          {t('settingsSubtitle')}
-        </p>
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+        <div>
+          <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight">
+            {t('settingsTitle')}
+          </h1>
+          <p className="mt-1 text-sm text-[#4B5563] dark:text-[#9AA3B2]">
+            {t('settingsSubtitle')}
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => setAppView('landing')}
+          className="min-h-[44px] px-4 py-2 rounded-xl border border-[#E4E7EC] dark:border-[#2C323E] bg-white dark:bg-[#15181E] hover:bg-[#EEF1F5] dark:hover:bg-[#1E232D] text-sm font-medium inline-flex items-center gap-2 whitespace-nowrap cursor-pointer self-start sm:self-auto"
+        >
+          <Globe className="w-4 h-4 text-[#0A875D] dark:text-[#2EE6A6]" aria-hidden="true" />
+          <span>Public Website &amp; Pricing</span>
+        </button>
       </div>
+
+      {/* 0. Plan & Entitlements Preview (Local Demo) */}
+      <section className="rounded-2xl bg-white dark:bg-[#15181E] border border-[#E4E7EC] dark:border-[#252A34] p-5 sm:p-6 space-y-4">
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <h2 className="text-base font-semibold inline-flex items-center gap-2">
+              <Sparkles className="w-4 h-4 text-[#0A875D] dark:text-[#2EE6A6]" aria-hidden="true" />
+              <span>Plan &amp; Entitlements Preview</span>
+            </h2>
+            <p className="mt-0.5 text-xs text-[#6B7280] dark:text-[#848E9F]">
+              Local demo switcher to inspect tier limits (accounts, savings goals, PDF reports, Business controls). No real billing or payment checkout is connected in this static preview.
+            </p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5" role="radiogroup" aria-label="Demo tier preview">
+          {PLAN_ORDER.map((id) => {
+            const plan = PLAN_DEFINITIONS[id];
+            const active = state.planId === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                role="radio"
+                aria-checked={active}
+                onClick={() => setPlanPreview(id)}
+                className={`p-3.5 rounded-xl border text-left transition-colors cursor-pointer ${
+                  active
+                    ? 'border-[#0A875D] dark:border-[#2EE6A6] bg-[#E7F7F0] dark:bg-[#1B2A25] text-[#086A49] dark:text-[#2EE6A6]'
+                    : 'border-[#E4E7EC] dark:border-[#2C323E] text-[#10141B] dark:text-[#F3F5F8] hover:bg-[#EEF1F5] dark:hover:bg-[#1E232D]'
+                }`}
+              >
+                <div className="text-sm font-semibold">{plan.name}</div>
+                <div className="mt-0.5 font-mono text-xs opacity-80">
+                  {plan.monthlyPriceInr === null
+                    ? 'Custom'
+                    : plan.monthlyPriceInr === 0
+                      ? '₹0 / mo'
+                      : `₹${plan.monthlyPriceInr.toLocaleString('en-IN')} / mo`}
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </section>
 
       {/* 1. Appearance & Accessibility */}
       <section className="rounded-2xl bg-white dark:bg-[#15181E] border border-[#E4E7EC] dark:border-[#252A34] p-5 sm:p-6 space-y-6">

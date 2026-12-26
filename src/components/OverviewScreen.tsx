@@ -1,9 +1,13 @@
 import React from 'react';
 import {
   AlertTriangle,
+  ArrowLeftRight,
   ArrowRight,
   CheckCircle2,
+  Landmark,
   Lightbulb,
+  PiggyBank,
+  Receipt,
   Repeat,
   ShieldAlert,
   TrendingUp,
@@ -11,6 +15,7 @@ import {
 import { useApp } from '../contexts/AppContext';
 import { formatINR } from '../domain/money';
 import { formatDisplayDate } from '../domain/dates';
+import { evaluateBill } from '../domain/bills';
 import { translateCategory } from '../i18n/translations';
 import { formatFinancialInsight } from '../utils/formatInsight';
 
@@ -18,6 +23,7 @@ export const OverviewScreen: React.FC = () => {
   const {
     state,
     today,
+    scopedTransactions,
     safeToSpend,
     forecast,
     budgetsSummary,
@@ -25,6 +31,8 @@ export const OverviewScreen: React.FC = () => {
     monthlyBurnPaise,
     yearlyCommitmentPaise,
     upcomingRenewals,
+    accountsOverview,
+    goalsSummary,
     setActiveScreen,
     openQuickAdd,
     paySubscriptionNow,
@@ -34,9 +42,15 @@ export const OverviewScreen: React.FC = () => {
   const lang = state.preferences.language;
   const activeSubCount = state.subscriptions.filter((s) => s.status === 'active').length;
 
-  const recentTransactions = [...state.transactions]
+  const recentTransactions = [...scopedTransactions]
     .sort((a, b) => b.date.localeCompare(a.date))
     .slice(0, 6);
+
+  const upcomingBills = state.bills
+    .filter((b) => b.workspace === 'personal' && b.status === 'unpaid')
+    .map((b) => ({ bill: b, urgency: evaluateBill(b, today) }))
+    .filter((x) => x.urgency.urgency === 'overdue' || x.urgency.urgency === 'due-soon');
+  const upcomingBillsTotalPaise = upcomingBills.reduce((sum, x) => sum + x.bill.amountPaise, 0);
 
   const insightText = formatFinancialInsight(analytics.insight, lang);
 
@@ -433,6 +447,87 @@ export const OverviewScreen: React.FC = () => {
         </section>
       </div>
 
+      {/* Wealth & Obligations Strip: Accounts Net Worth, Savings Goals, Upcoming Bills */}
+      <section className="rounded-2xl bg-white dark:bg-[#15181E] border border-[#E4E7EC] dark:border-[#252A34] p-5 grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-[#E4E7EC] dark:divide-[#252A34]">
+        <div className="pb-4 sm:pb-0 sm:pr-5 flex flex-col justify-between">
+          <div>
+            <div className="flex items-center justify-between gap-2 text-xs font-medium text-[#6B7280] dark:text-[#848E9F]">
+              <span>Tracked Net Worth</span>
+              <Landmark className="w-4 h-4 text-[#0A875D] dark:text-[#2EE6A6]" aria-hidden="true" />
+            </div>
+            <div className="mt-2 font-mono text-xl font-bold tabular-nums">
+              {formatINR(accountsOverview.netWorthPaise, { lang })}
+            </div>
+            <p className="mt-0.5 text-xs text-[#6B7280] dark:text-[#848E9F]">
+              {accountsOverview.summaries.length} active accounts
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setActiveScreen('accounts')}
+            className="mt-3 text-xs font-semibold text-[#0A875D] dark:text-[#2EE6A6] hover:underline inline-flex items-center gap-1 cursor-pointer self-start"
+          >
+            <span>Manage accounts</span>
+            <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+          </button>
+        </div>
+
+        <div className="py-4 sm:py-0 sm:px-5 flex flex-col justify-between">
+          <div>
+            <div className="flex items-center justify-between gap-2 text-xs font-medium text-[#6B7280] dark:text-[#848E9F]">
+              <span>Savings Goals</span>
+              <PiggyBank className="w-4 h-4 text-[#0A875D] dark:text-[#2EE6A6]" aria-hidden="true" />
+            </div>
+            <div className="mt-2 font-mono text-xl font-bold tabular-nums">
+              {formatINR(goalsSummary.totalSavedPaise, { lang })}
+            </div>
+            <p className="mt-0.5 text-xs text-[#6B7280] dark:text-[#848E9F] font-mono tabular-nums">
+              {goalsSummary.overallProgressPercent}% of {formatINR(goalsSummary.totalTargetPaise, { lang })}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setActiveScreen('goals')}
+            className="mt-3 text-xs font-semibold text-[#0A875D] dark:text-[#2EE6A6] hover:underline inline-flex items-center gap-1 cursor-pointer self-start"
+          >
+            <span>View goals</span>
+            <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+          </button>
+        </div>
+
+        <div className="pt-4 sm:pt-0 sm:pl-5 flex flex-col justify-between">
+          <div>
+            <div className="flex items-center justify-between gap-2 text-xs font-medium text-[#6B7280] dark:text-[#848E9F]">
+              <span>Bills Due Soon</span>
+              <Receipt
+                className={`w-4 h-4 ${
+                  upcomingBills.length > 0
+                    ? 'text-amber-600 dark:text-amber-400'
+                    : 'text-[#6B7280] dark:text-[#848E9F]'
+                }`}
+                aria-hidden="true"
+              />
+            </div>
+            <div className="mt-2 font-mono text-xl font-bold tabular-nums">
+              {formatINR(upcomingBillsTotalPaise, { lang })}
+            </div>
+            <p className="mt-0.5 text-xs text-[#6B7280] dark:text-[#848E9F]">
+              {upcomingBills.length === 0
+                ? 'No overdue or upcoming bills'
+                : `${upcomingBills.length} unpaid bill${upcomingBills.length > 1 ? 's' : ''} due soon`}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setActiveScreen('bills')}
+            className="mt-3 text-xs font-semibold text-[#0A875D] dark:text-[#2EE6A6] hover:underline inline-flex items-center gap-1 cursor-pointer self-start"
+          >
+            <span>Open bills</span>
+            <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+          </button>
+        </div>
+      </section>
+
       {/* Third Row: Upcoming Renewals & Recent Transactions */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
         {/* Upcoming Renewals (Due within 7 days & Overdue) */}
@@ -546,8 +641,11 @@ export const OverviewScreen: React.FC = () => {
                   className="py-3 flex items-center justify-between gap-3"
                 >
                   <div className="min-w-0">
-                    <div className="text-sm font-medium truncate">
-                      {tx.note || translateCategory(lang, tx.category)}
+                    <div className="text-sm font-medium truncate inline-flex items-center gap-1.5">
+                      {tx.type === 'transfer' && (
+                        <ArrowLeftRight className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" aria-hidden="true" />
+                      )}
+                      <span className="truncate">{tx.note || translateCategory(lang, tx.category)}</span>
                     </div>
                     <div className="mt-0.5 text-xs text-[#6B7280] dark:text-[#848E9F] flex flex-wrap items-center gap-1.5">
                       <span>{translateCategory(lang, tx.category)}</span>
@@ -567,10 +665,12 @@ export const OverviewScreen: React.FC = () => {
                     className={`font-mono text-sm font-semibold tabular-nums whitespace-nowrap ${
                       tx.type === 'income'
                         ? 'text-[#0A875D] dark:text-[#2EE6A6]'
-                        : 'text-[#10141B] dark:text-[#F3F5F8]'
+                        : tx.type === 'transfer'
+                          ? 'text-sky-600 dark:text-sky-400'
+                          : 'text-[#10141B] dark:text-[#F3F5F8]'
                     }`}
                   >
-                    {tx.type === 'income' ? '+' : '-'}
+                    {tx.type === 'income' ? '+' : tx.type === 'transfer' ? '⇄ ' : '-'}
                     {formatINR(tx.amountPaise, { lang })}
                   </div>
                 </li>

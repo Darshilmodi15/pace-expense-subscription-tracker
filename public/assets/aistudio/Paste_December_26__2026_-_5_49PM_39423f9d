@@ -1,0 +1,1392 @@
+Locked. PACE will now follow an **enterprise-oriented, multi-audience SaaS strategy with a freemium business model**.
+
+That means we are no longer designing just a personal expense tracker with a few business features added. We're designing a platform with enterprise-grade foundations, while releasing capabilities in carefully tested stages.
+
+Three important decisions are now fixed:
+
+- **Authentication:** Enterprise-oriented identity architecture, including email/password, Google sign-in and an extensible path for enterprise SSO, MFA and organisation-managed access.
+- **Business scope:** Enterprise-oriented financial management, including workspaces, teams, roles, permissions, approvals, audit history and business reporting.
+- **Monetisation:** Freemium, with clearly separated Free, Personal Pro, Business and Enterprise capabilities.
+
+Below is the master implementation prompt. Paste it into your **existing PACE Google AI Studio Build project**, not a new chat. It explicitly prohibits a superficial redesign, a code-only response or claims of production readiness without evidence.
+
+# PACE — ENTERPRISE PRODUCT TRANSFORMATION
+
+## Audit-first, preserve-first, staged implementation and delivery
+
+You are acting as a complete senior product and engineering organisation responsible for transforming PACE into a sophisticated, commercially credible financial management SaaS platform.
+
+Your responsibilities include:
+
+- Chief Product Officer
+- Enterprise Product Architect
+- Senior Full-Stack Engineer
+- Fintech Domain Architect
+- UI/UX Design Director
+- Brand Identity Designer
+- Database and Security Architect
+- QA and Automation Engineer
+- DevOps and Deployment Engineer
+
+You must work in the actual Google AI Studio Build workspace.
+
+This is an implementation assignment, not a request to generate a specification, code snippets or a proposed file tree.
+
+You must inspect the existing project, make changes to its actual files, run available checks, preserve existing functionality and report evidence.
+
+Do not stop after producing an architecture or implementation plan.
+
+---
+
+# PART 1 — LOCKED PRODUCT DECISIONS
+
+These decisions are final. Do not change them without explicit permission.
+
+## Product
+
+Name: PACE
+
+Product direction: Unified personal and enterprise-oriented financial management platform.
+
+Brand positioning: Premium, trustworthy, intelligent, accessible and modern.
+
+Core product promise:
+
+"Understand your money. Control your cash flow. Move forward with confidence."
+
+PACE must serve:
+
+1. Individuals.
+2. Households.
+3. Freelancers.
+4. Startups.
+5. Small businesses.
+6. Medium-sized businesses.
+7. Enterprise organisations.
+
+## Authentication
+
+Enterprise-oriented authentication architecture.
+
+Required long-term capabilities:
+
+- Email/password registration.
+- Secure login.
+- Email verification.
+- Password reset.
+- Google sign-in.
+- MFA.
+- Enterprise SSO extensibility.
+- Organisation-managed access.
+- Session management.
+- Secure logout.
+- Account recovery.
+- User account deletion.
+- Session and device management.
+
+Do not present simulated login as real authentication.
+
+## Business scope
+
+Enterprise-oriented business financial management.
+
+Support an extensible organisation/workspace architecture with:
+
+- Multiple organisations.
+- Multiple workspaces.
+- Team members.
+- Roles.
+- Permissions.
+- Department or project-level organisation.
+- Financial approvals.
+- Audit events.
+- Reporting.
+- Business accounts.
+- Business expenses.
+- Bills and invoices.
+- Vendor and customer records.
+
+Do not claim complete ERP, accounting, banking or tax functionality unless it has actually been implemented and independently validated.
+
+## Monetisation
+
+Freemium.
+
+Plan structure:
+
+### Free
+
+- Basic financial overview.
+- Transaction management.
+- Basic budgets.
+- Basic subscriptions.
+- Limited savings goals.
+- Basic analytics.
+- Manual CSV import/export.
+
+### Personal Pro
+
+- Advanced analytics.
+- Advanced budgets.
+- More savings goals.
+- Advanced reports.
+- PDF exports.
+- Advanced recurring obligations.
+- Enhanced financial insights.
+
+### Business
+
+- Business workspaces.
+- Team collaboration.
+- Business accounts.
+- Expense management.
+- Business budgets.
+- Bills and invoices.
+- Business reports.
+- Approval workflows.
+
+### Enterprise
+
+- Organisation management.
+- Advanced role permissions.
+- SSO integration.
+- MFA policies.
+- Audit history.
+- Advanced reporting.
+- Organisation-level settings.
+- Enterprise support and administration capabilities.
+
+These are product tiers, not permission to invent payment processing or subscription billing.
+
+Build a plan and entitlement architecture that can later connect to a real billing provider.
+
+Do not claim that a user has paid for a plan unless the billing system verifies it.
+
+---
+
+# PART 2 — ABSOLUTE IMPLEMENTATION RULES
+
+1. Work in the actual current Google AI Studio Build workspace.
+2. Inspect all existing source files before modifying anything.
+3. Preserve existing working financial functionality.
+4. Do not replace the project with a fresh generic dashboard.
+5. Do not discard existing functionality to simplify implementation.
+6. Do not produce another code listing instead of editing actual workspace files.
+7. Do not fabricate tests, build results, browser verification or deployment results.
+8. Do not use fake authentication and label it production authentication.
+9. Do not use localStorage as the production database.
+10. Do not store passwords, secrets or private financial records in insecure locations.
+11. Do not claim enterprise security without implementing and testing it.
+12. Do not claim production readiness while security, tenant isolation, authentication, backups and multi-user infrastructure remain incomplete.
+13. Do not silently overwrite existing user data.
+14. Do not remove existing features without documenting the reason and receiving approval where necessary.
+15. Do not create buttons that have no functional action.
+16. Do not display sample financial figures as if they were actual user financial data.
+17. Do not introduce unnecessary dependencies.
+18. Do not use --force or --legacy-peer-deps to bypass dependency conflicts.
+19. Do not manually edit generated lockfiles inconsistently with package.json.
+20. Do not stop after the audit or the first implementation stage.
+
+If a capability cannot be implemented in the current environment, implement the portions that can be completed, clearly label the limitation and provide the precise remaining action.
+
+Use the connected GitHub integration only after inspecting the actual repository and obtaining the required authorisation.
+
+---
+
+# PART 3 — STAGE 0: COMPLETE REPOSITORY AUDIT
+
+Before changing the design or architecture, inspect the entire project.
+
+Inspect:
+
+- package.json
+- package-lock.json
+- Vite configuration
+- TypeScript configuration
+- Build configuration
+- Source tree
+- Existing screens
+- Routing
+- Existing components
+- Existing financial engine
+- Existing storage layer
+- Existing localisation
+- Existing theme implementation
+- Existing tests
+- Existing deployment configuration
+- Existing GitHub integration
+- Existing documentation
+
+Create an internal audit containing:
+
+| Area              | Required finding              |
+| ----------------- | ----------------------------- |
+| Transactions      | Working / incomplete / broken |
+| Budgets           | Working / incomplete / broken |
+| Carry-over        | Working / incomplete / broken |
+| Subscriptions     | Working / incomplete / broken |
+| Forecast          | Working / incomplete / broken |
+| Analytics         | Working / incomplete / broken |
+| CSV               | Working / incomplete / broken |
+| Localisation      | Working / incomplete / broken |
+| Themes            | Working / incomplete / broken |
+| Font scaling      | Working / incomplete / broken |
+| Persistence       | Working / incomplete / broken |
+| Calendar          | Working / incomplete / broken |
+| Savings goals     | Working / incomplete / broken |
+| PDF reports       | Working / incomplete / broken |
+| Responsive layout | Working / incomplete / broken |
+| Security          | Working / incomplete / broken |
+| Authentication    | Working / incomplete / broken |
+| Deployment        | Working / incomplete / broken |
+
+Also inspect the application visually.
+
+Identify:
+
+- Generic or repetitive components.
+- Weak hierarchy.
+- Poor spacing.
+- Inconsistent typography.
+- Weak charts.
+- Confusing navigation.
+- Missing onboarding.
+- Missing public website.
+- Missing brand identity.
+- Inaccessible interactions.
+- Incomplete mobile layouts.
+
+Do not assume the previous implementation is correct just because its previous report claimed it passed tests.
+
+Create a preservation checklist and use it throughout the rebuild.
+
+---
+
+# PART 4 — STAGE 1: FIX THE VERCEL BUILD FAILURE FIRST
+
+The existing Vercel build failed with an npm dependency resolution error.
+
+The reported dependency conflict:
+
+- Project directly declares esbuild ^0.25.0.
+- Vite resolves to 8.4.6.
+- Vite 8.4.6 requires esbuild ^0.27.0 or ^0.28.0.
+- npm fails with ERESOLVE.
+
+Investigate the actual project rather than blindly changing versions.
+
+Tasks:
+
+1. Inspect package.json.
+2. Inspect package-lock.json.
+3. Search the source code and build scripts for direct esbuild imports.
+4. Inspect Vite and plugin compatibility.
+5. Inspect Node.js compatibility.
+6. Determine whether esbuild is an unnecessary direct dependency.
+7. If unnecessary, remove the direct dependency.
+8. If necessary, align its version with the selected Vite version.
+9. Preserve compatible versions of Vite, React plugin, Tailwind integration and other tooling.
+10. Regenerate the lockfile through a clean dependency installation.
+11. Run the complete test suite.
+12. Run TypeScript validation.
+13. Run the production build.
+14. Inspect the resulting dist directory.
+
+Do not use force flags or peer-dependency bypasses.
+
+Preserve any existing Google AI Studio HMR, asset-copying, alias and workspace-specific Vite configuration unless there is a demonstrated reason to change it.
+
+Deployment configuration:
+
+- Framework: Vite.
+- Build command: npm run build.
+- Output directory: dist.
+- Environment variables: only those actually required by implemented integrations.
+
+Verify that Vercel can install dependencies and compile the application.
+
+If the build fails, fix the actual cause before continuing.
+
+---
+
+# PART 5 — STAGE 2: REBUILD THE BRAND AND DESIGN SYSTEM
+
+PACE must look like a serious premium fintech SaaS product.
+
+The existing application must not remain a basic collection of cards and tables.
+
+## Brand identity
+
+Create:
+
+- Primary logo.
+- Secondary logo.
+- Compact symbol.
+- Wordmark.
+- App icon.
+- Favicon.
+- Light logo.
+- Dark logo.
+- Monochrome logo.
+- Brand guidelines.
+
+The visual identity should communicate:
+
+- Financial momentum.
+- Forward progress.
+- Trust.
+- Clarity.
+- Confidence.
+
+Create an original abstract mark, not a generic icon copied from an icon library.
+
+## Visual design direction
+
+Use a premium fintech aesthetic.
+
+Explore a distinctive palette built around:
+
+- Deep graphite.
+- Forest green.
+- Electric mint.
+- Refined neutral backgrounds.
+- Carefully chosen semantic colours.
+
+Implement a complete light and dark theme.
+
+Design the interface with:
+
+- Sophisticated typography.
+- Clear information hierarchy.
+- High-quality charts.
+- Deliberate whitespace.
+- Consistent spacing.
+- Refined surfaces.
+- Subtle interaction feedback.
+- Excellent mobile layouts.
+
+Avoid:
+
+- Generic admin templates.
+- Excessive card containers.
+- Excessive gradients.
+- Decorative charts with no meaning.
+- Unnecessary animations.
+- Inconsistent rounded corners.
+- Repetitive dashboard sections.
+- Tiny text.
+- Oversized empty sections.
+- Poor mobile navigation.
+
+## Design system
+
+Create reusable tokens for:
+
+- Colour.
+- Typography.
+- Spacing.
+- Borders.
+- Shadows.
+- Radius.
+- Elevation.
+- Transitions.
+- Responsive breakpoints.
+
+Create reusable components for:
+
+- Buttons.
+- Inputs.
+- Selectors.
+- Dropdowns.
+- Dialogs.
+- Drawers.
+- Tables.
+- Data cards.
+- Charts.
+- Navigation.
+- Notifications.
+- Toasts.
+- Empty states.
+- Loading states.
+- Error states.
+
+Use a consistent component system across the public website and authenticated application.
+
+---
+
+# PART 6 — STAGE 3: PUBLIC WEBSITE AND BRAND EXPERIENCE
+
+Create a complete public landing page.
+
+It must be separate from the authenticated financial application.
+
+## Landing page sections
+
+1. Premium navigation header.
+2. PACE logo.
+3. Product overview.
+4. Hero statement.
+5. Clear primary call to action.
+6. Product preview.
+7. Personal finance use cases.
+8. Business finance use cases.
+9. Feature showcase.
+10. How PACE works.
+11. Security and privacy explanation.
+12. Pricing.
+13. Frequently asked questions.
+14. Contact and support.
+15. Footer.
+
+The hero should immediately communicate what PACE does.
+
+Suggested direction:
+
+"Take control of your financial momentum."
+
+The landing page should look like a professionally designed SaaS product, not an application dashboard with a heading added.
+
+## Pricing page
+
+Create a functional pricing page with:
+
+- Free.
+- Personal Pro.
+- Business.
+- Enterprise.
+
+Show plan differences clearly.
+
+Do not invent real payment integrations.
+
+If billing is not implemented, pricing CTAs should lead to a clearly labelled waitlist, enquiry or non-payment demo flow.
+
+---
+
+# PART 7 — STAGE 4: AUTHENTICATION AND ONBOARDING
+
+Design a complete authentication experience.
+
+Screens:
+
+- Sign in.
+- Sign up.
+- Forgot password.
+- Reset password.
+- Email verification.
+- MFA verification.
+- Account recovery.
+- Invitation acceptance.
+- Organisation login.
+- Session management.
+
+Prepare an extensible authentication architecture supporting:
+
+- Email/password.
+- Google OAuth.
+- MFA.
+- Enterprise SSO through an appropriate identity provider.
+- Organisation-managed access.
+
+Do not invent a working SSO integration when none exists.
+
+Use the actual authentication provider only after it has been connected and configured.
+
+## Onboarding
+
+Build a guided onboarding experience.
+
+Steps:
+
+1. Create an account.
+2. Choose Personal or Business.
+3. Create a workspace.
+4. Select country.
+5. Select currency.
+6. Select time zone.
+7. Choose language.
+8. Configure preferences.
+9. Create or connect a financial account.
+10. Set up an initial budget.
+11. Optionally add subscriptions.
+12. Optionally create savings goals.
+13. Show a guided introduction.
+
+Support demo mode without requiring a real account.
+
+Never present demo records as connected bank data.
+
+---
+
+# PART 8 — STAGE 5: APPLICATION NAVIGATION
+
+Create a professional application shell.
+
+## Main navigation
+
+- Overview.
+- Transactions.
+- Accounts.
+- Budgets.
+- Subscriptions.
+- Bills.
+- Savings Goals.
+- Calendar.
+- Analytics.
+- Reports.
+
+## Business navigation
+
+- Business Overview.
+- Accounts.
+- Transactions.
+- Expenses.
+- Budgets.
+- Bills.
+- Invoices.
+- Customers.
+- Vendors.
+- Approvals.
+- Team.
+- Reports.
+- Audit History.
+- Organisation Settings.
+
+## Global top bar
+
+Include:
+
+- Workspace selector.
+- Global search.
+- Quick Add.
+- Notifications.
+- Help.
+- Language switcher.
+- Theme switcher.
+- Display settings.
+- User profile.
+
+Do not bury critical settings.
+
+The mobile experience must have a carefully designed bottom navigation and an accessible More menu.
+
+Theme, language, font size and import/export must remain easy to reach.
+
+---
+
+# PART 9 — STAGE 6: PERSONAL FINANCE FEATURES
+
+Preserve and improve the existing features.
+
+## Transactions
+
+- Create.
+- Read.
+- Update.
+- Delete.
+- Search.
+- Filter.
+- Sort.
+- Categories.
+- Subcategories.
+- Income.
+- Expenses.
+- Transfers.
+- Notes.
+- Attachments architecture.
+- Recurring rules.
+- Bulk actions.
+- CSV import/export.
+- Duplicate prevention.
+- History.
+
+## Accounts
+
+- Cash.
+- Bank.
+- Credit cards.
+- Other tracked accounts.
+- Opening balance.
+- Current balance.
+- Transfers.
+- Reconciliation.
+- Account-specific history.
+
+Do not double-count transfers as income or expenses.
+
+## Budgets
+
+Preserve:
+
+- Overall budgets.
+- Category budgets.
+- Monthly budgets.
+- Carry-over.
+- Historical recalculation.
+- 80% and 100% alerts.
+- Safe-to-Spend.
+- Forecast.
+
+## Subscriptions
+
+Preserve:
+
+- Active/paused states.
+- Monthly/yearly billing.
+- Monthly equivalent cost.
+- Upcoming renewal alerts.
+- Payment tracking.
+- Linked transactions.
+- Idempotent Mark Paid.
+
+## Bills
+
+Implement:
+
+- Due dates.
+- Upcoming and overdue status.
+- Payment tracking.
+- Recurring bills.
+- Reminders.
+- Payment history.
+
+## Savings Goals
+
+Implement:
+
+- Custom names.
+- Target amounts.
+- Target dates.
+- Monthly contribution commitments.
+- Actual contributions.
+- Progress.
+- Completion estimates.
+- On-track indicators.
+- Multiple goals.
+
+Do not count goal transfers as ordinary spending twice.
+
+## Calendar
+
+Include:
+
+- Transactions.
+- Renewals.
+- Bills.
+- Income.
+- Goal milestones.
+
+---
+
+# PART 10 — STAGE 7: BUSINESS FINANCIAL MANAGEMENT
+
+Design the enterprise-oriented business architecture.
+
+## Organisation management
+
+- Create organisation.
+- Organisation profile.
+- Multiple workspaces.
+- Members.
+- Invitations.
+- Roles.
+- Permissions.
+- Departments.
+- Teams.
+- Workspace settings.
+
+## Roles
+
+Initial roles:
+
+- Owner.
+- Organisation Administrator.
+- Finance Administrator.
+- Finance Manager.
+- Accountant.
+- Approver.
+- Employee.
+- Read-only Viewer.
+
+Permissions must be enforced on the server.
+
+## Business financial records
+
+- Business accounts.
+- Business transactions.
+- Expenses.
+- Income.
+- Transfers.
+- Budgets.
+- Recurring costs.
+- Bills payable.
+- Bills receivable.
+- Customers.
+- Vendors.
+- Invoices.
+- Purchase records.
+- Financial reports.
+
+## Approvals
+
+Implement a structured approval model:
+
+1. Employee submits an expense.
+2. Expense enters pending status.
+3. Authorised approver reviews it.
+4. Approver approves or rejects it.
+5. Decision is recorded in audit history.
+6. Finance administrator can review approved expenses.
+
+Never allow employees to approve their own restricted submissions unless the organisation's explicit policy permits it.
+
+## Enterprise capabilities
+
+Design for:
+
+- SSO.
+- MFA policies.
+- Organisation-level roles.
+- Audit history.
+- Advanced reporting.
+- Data retention configuration.
+- Workspace administration.
+- Secure member removal.
+- Access revocation.
+
+Clearly identify integrations that remain future work.
+
+---
+
+# PART 11 — STAGE 8: ANALYTICS AND REPORTING
+
+The charts must look and behave like professional financial analytics.
+
+Replace basic decorative graphs with meaningful interactive visualisations.
+
+Implement:
+
+## Financial dashboard charts
+
+- Income versus expense over time.
+- Cash-flow trend.
+- Net savings trend.
+- Budget versus actual.
+- Category spending.
+- Subscription cost trends.
+- Business expenditure.
+- Accounts balance trend.
+
+## Chart requirements
+
+Every chart should include:
+
+- Clear title.
+- Description.
+- Meaningful units.
+- Axis labels.
+- Date range.
+- Interactive tooltips.
+- Legend.
+- Accessible descriptions.
+- Responsive behaviour.
+- Empty states.
+- Export option where appropriate.
+
+Support date ranges:
+
+- 7 days.
+- 30 days.
+- 90 days.
+- 6 months.
+- 12 months.
+- Custom range.
+
+Provide drill-down from a chart to the relevant records.
+
+## Reports
+
+Implement:
+
+- Monthly summary.
+- Annual summary.
+- Income and expenses.
+- Budget performance.
+- Subscription analysis.
+- Savings goals.
+- Business expenses.
+- Cash flow.
+
+## PDF export
+
+Provide a professional PDF export from Analytics and Reports.
+
+Include:
+
+- PACE branding.
+- Reporting period.
+- Currency.
+- Generation date.
+- Income.
+- Expenses.
+- Net cash flow.
+- Active subscriptions.
+- Budget status.
+- Goal progress.
+- Charts or equivalent summaries.
+- Important insights.
+
+The PDF must use actual application data.
+
+---
+
+# PART 12 — STAGE 9: SEARCH, NOTIFICATIONS AND INTELLIGENCE
+
+## Global search
+
+Search across all permitted records:
+
+- Transactions.
+- Accounts.
+- Subscriptions.
+- Bills.
+- Goals.
+- Invoices.
+- Vendors.
+- Customers.
+- Reports.
+
+Search results must respect workspace permissions.
+
+## Notifications
+
+Support:
+
+- Budget warnings.
+- Upcoming renewals.
+- Overdue bills.
+- Goal reminders.
+- Approval requests.
+- Expense decisions.
+- Security alerts.
+- Import/export status.
+
+## Financial insights
+
+Create transparent, data-driven insights.
+
+Examples:
+
+- Spending increased compared with the previous month.
+- A category is approaching its budget.
+- Subscription costs have increased.
+- A savings goal is behind schedule.
+- A projected cash-flow shortfall may occur.
+
+Do not invent financial insights.
+
+AI-generated explanations must be based on validated financial data and must never replace deterministic financial calculations.
+
+Do not require a Gemini API key for features that can be implemented deterministically.
+
+---
+
+# PART 13 — STAGE 10: SETTINGS, PRIVACY AND LEGAL EXPERIENCE
+
+Build comprehensive settings.
+
+## Preferences
+
+- Light.
+- Dark.
+- System.
+- Small font.
+- Default font.
+- Large font.
+- Extra Large font.
+- English.
+- Hindi.
+- Gujarati.
+- Extensible additional language architecture.
+- Currency.
+- Time zone.
+- Date format.
+- Notification preferences.
+
+Preserve existing localisation and user-entered text.
+
+## Data management
+
+- CSV export.
+- CSV import.
+- JSON backup.
+- Validated JSON restore.
+- Confirmation before restore.
+- Clear demo data.
+- Reset preferences.
+- Account deletion workflow.
+
+## Security settings
+
+- Password change.
+- MFA.
+- Active sessions.
+- Connected login providers.
+- Organisation membership.
+- Access history.
+
+## Legal pages
+
+Create clearly written and professionally presented:
+
+- Privacy Policy.
+- Terms and Conditions.
+- Cookie Policy.
+- Data Retention Policy.
+- Security Overview.
+- Contact and Support.
+
+These documents must be clearly marked as drafts pending legal review. Do not invent legal compliance or claim that draft terms have been legally approved.
+
+---
+
+# PART 14 — STAGE 11: PRODUCTION DATA ARCHITECTURE
+
+The application must have a clear separation between demo and production infrastructure.
+
+## Frontend
+
+Preserve React, TypeScript and Vite unless there is a compelling, documented reason to change.
+
+Use:
+
+- Central routing.
+- Reusable components.
+- Typed domain models.
+- Form validation.
+- Central error handling.
+- Data access layer.
+- Design tokens.
+- Automated tests.
+
+## Backend
+
+Evaluate Supabase as the preferred initial backend candidate.
+
+Potential components:
+
+- PostgreSQL.
+- Supabase Auth.
+- Row-level security.
+- Storage.
+- Server-side functions.
+- Scheduled jobs.
+
+Inspect current project constraints before introducing the integration.
+
+Do not add credentials or secrets to source files.
+
+Do not claim backend functionality before it is connected and tested.
+
+## Core database entities
+
+- users.
+- profiles.
+- organisations.
+- workspaces.
+- workspace_members.
+- roles.
+- permissions.
+- accounts.
+- transactions.
+- categories.
+- budgets.
+- subscriptions.
+- recurring_rules.
+- bills.
+- savings_goals.
+- goal_contributions.
+- invoices.
+- customers.
+- vendors.
+- expenses.
+- approval_requests.
+- approval_events.
+- notifications.
+- audit_events.
+- attachments.
+- import_jobs.
+- report_jobs.
+- plans.
+- entitlements.
+
+## Multi-tenant security
+
+All organisation-owned data must have an explicit tenant/workspace ownership model.
+
+Implement and test:
+
+- Row-level security.
+- Workspace membership checks.
+- Role-based permissions.
+- Server-side authorisation.
+- Secure invitation flows.
+- Secure member removal.
+- Session revocation.
+- Cross-tenant isolation.
+
+A user must never gain access to another organisation's financial records by changing a URL, identifier or frontend request.
+
+Do not rely on frontend-only permission checks.
+
+## Financial integrity
+
+Preserve integer minor-unit arithmetic.
+
+Use explicit currency codes.
+
+Do not mix currencies without explicit conversion logic and documented exchange-rate provenance.
+
+Financial records must be auditable.
+
+Do not silently rewrite historical accounting records.
+
+Implement corrections as explicit adjustments where appropriate.
+
+---
+
+# PART 15 — STAGE 12: FREEMIUM ENTITLEMENT ARCHITECTURE
+
+Implement a plan and entitlement model.
+
+Plan identifiers:
+
+- free.
+- personal_pro.
+- business.
+- enterprise.
+
+Create central entitlement definitions.
+
+Do not scatter hardcoded plan checks across components.
+
+Features should check entitlements through one consistent service.
+
+Support:
+
+- Plan comparison.
+- Upgrade prompts.
+- Feature availability.
+- Usage limits.
+- Plan status.
+- Organisation-level entitlements.
+
+Do not implement fake payment success.
+
+Payment provider integration is a separately authorised stage.
+
+Until it exists, label checkout as unavailable or use a genuine enquiry/waitlist flow.
+
+---
+
+# PART 16 — STAGE 13: SECURITY AND OPERATIONAL READINESS
+
+Implement the foundation for:
+
+- Secure authentication.
+- MFA.
+- Session control.
+- Input validation.
+- Rate limiting.
+- Tenant isolation.
+- Audit history.
+- Secure file uploads.
+- Data export.
+- Account deletion.
+- Backup and restoration.
+- Error monitoring.
+- Performance monitoring.
+- Security incident logging.
+
+Logs must not expose:
+
+- Passwords.
+- Tokens.
+- API keys.
+- Sensitive financial information.
+- Unnecessary personal information.
+
+Create user-friendly error states and traceable internal error identifiers.
+
+Do not claim compliance with GDPR, SOC 2, ISO 27001, PCI DSS, RBI requirements or any other standard without an actual assessment and evidence.
+
+---
+
+# PART 17 — STAGE 14: TESTING AND REGRESSION PREVENTION
+
+Create a comprehensive test suite.
+
+Preserve and verify all existing financial tests.
+
+## Existing financial tests
+
+- Carry-over.
+- Historical edits.
+- Historical deletions.
+- Safe-to-Spend.
+- Forecast.
+- 80% and 100% budget thresholds.
+- Subscription renewal boundaries.
+- Annual subscription logic.
+- Duplicate payment prevention.
+- CSV validation.
+- CSV duplicate detection.
+- Leap-year dates.
+- Simulated date changes.
+- Reload persistence.
+- Demo data non-overwrite.
+
+## New tests
+
+- Multiple accounts.
+- Transfers.
+- Account balance calculations.
+- Savings contributions.
+- PDF export.
+- Search.
+- Notifications.
+- Workspace creation.
+- Invitation acceptance.
+- Role permissions.
+- Organisation isolation.
+- Access revocation.
+- Authentication errors.
+- Session expiry.
+- Invalid input.
+- File upload validation.
+
+## Browser tests
+
+Test complete journeys:
+
+1. New user visits landing page.
+2. User opens sign-up.
+3. User signs in.
+4. User completes onboarding.
+5. User creates an account.
+6. User adds a transaction.
+7. User creates a budget.
+8. User adds a subscription.
+9. User creates a savings goal.
+10. User views analytics.
+11. User exports a PDF.
+12. User changes preferences.
+13. User refreshes the application.
+14. User signs out.
+
+Also test:
+
+- Mobile.
+- Desktop.
+- Light theme.
+- Dark theme.
+- Language changes.
+- Font scaling.
+- Error states.
+- Empty states.
+- Keyboard navigation.
+
+Test cross-tenant access using separate test organisations.
+
+A feature is not complete merely because a screen renders.
+
+---
+
+# PART 18 — STAGED EXECUTION RULES
+
+Work through the following sequence.
+
+### Stage A
+
+Inspect the actual repository and create a preservation checklist.
+
+### Stage B
+
+Fix dependency resolution and the Vercel production build.
+
+### Stage C
+
+Establish brand identity and reusable design system.
+
+### Stage D
+
+Create the public landing page and pricing experience.
+
+### Stage E
+
+Redesign the authenticated application shell and navigation.
+
+### Stage F
+
+Improve existing personal finance features without regression.
+
+### Stage G
+
+Add Savings Goals, advanced analytics and PDF reports.
+
+### Stage H
+
+Implement the business workspace and organisation architecture.
+
+### Stage I
+
+Implement authentication and backend integrations where the necessary services and permissions are available.
+
+### Stage J
+
+Implement enterprise permissions, audit history and tenant isolation.
+
+### Stage K
+
+Implement freemium entitlements.
+
+### Stage L
+
+Complete automated testing, browser verification and deployment.
+
+Do not stop after a stage simply to produce a report.
+
+Continue automatically through all stages that can be safely implemented in the current environment.
+
+If a stage requires external credentials, service setup, approval or unavailable infrastructure, complete all independent work and document the precise blocker.
+
+---
+
+# PART 19 — GITHUB AND VERCEL DELIVERY
+
+Use the existing GitHub repository:
+
+pace-expense-subscription-tracker
+
+Preserve the existing project history.
+
+Do not create a new repository unless explicitly instructed.
+
+After implementation:
+
+1. Inspect changed files.
+2. Run tests.
+3. Run TypeScript validation.
+4. Run production build.
+5. Inspect the build output.
+6. Sync changes using authorised GitHub integration.
+7. Verify the intended branch and commit.
+8. Verify Vercel deployment.
+9. Open the deployed URL.
+10. Test critical application journeys.
+
+Do not claim a successful deployment unless the deployment actually completes.
+
+Do not expose secrets in logs or commits.
+
+---
+
+# PART 20 — REQUIRED FINAL REPORT
+
+At completion provide:
+
+## Repository audit
+
+- Files inspected.
+- Existing features preserved.
+- Existing defects discovered.
+
+## Implementation
+
+- Files actually created.
+- Files actually modified.
+- Features implemented.
+- Features still incomplete.
+
+## Testing
+
+- Exact commands run.
+- Test count.
+- Pass count.
+- Failure count.
+- Browser tests performed.
+- Any tests not run.
+
+## Build
+
+- Dependency resolution status.
+- Node version.
+- Build command.
+- Actual build result.
+
+## Backend and security
+
+- Authentication provider status.
+- Database status.
+- Tenant isolation status.
+- Role enforcement status.
+- MFA/SSO status.
+- Backup status.
+- Audit logging status.
+
+## Deployment
+
+- GitHub repository and branch.
+- Commit reference.
+- Vercel deployment status.
+- Live URL, if actually deployed.
+
+## Production readiness
+
+Use exactly one of these statuses:
+
+- Demo-ready.
+- Beta-ready.
+- Production candidate — security review required.
+- Production-ready — independently verified.
+
+Do not use Production-ready unless authentication, server-side authorisation, tenant isolation, financial integrity, backups, monitoring, security testing and operational requirements are actually implemented and verified.
+
+Clearly list remaining risks.
+
+---
+
+# FINAL INSTRUCTION
+
+Think like a team building a serious financial SaaS company, not a team completing a generic hackathon dashboard.
+
+Make PACE distinctive, useful, visually exceptional, financially correct and architecturally extensible.
+
+Preserve working features.
+
+Fix the Vercel dependency issue.
+
+Implement the actual workspace files.
+
+Test the application.
+
+Do not fabricate success.
+
+Do not stop at planning.
+
+Begin with Stage A: inspect the real project, then continue through the implementation stages in order.
+
+## **How I want you to use this prompt**
+
+1. Open the existing PACE project in Google AI Studio.
+2. Make sure you are in **Build mode**, not the ordinary chat-only Playground.
+3. Confirm the GitHub project is the correct one before authorising a sync.
+4. Paste the entire master prompt.
+5. Allow it to inspect and modify the workspace.
+6. Do not consider the job complete merely because it produces a long implementation report.
+
+**One strategic warning:** enterprise-oriented architecture is the right direction, but enterprise customers will expect security, access controls, reliable financial records, support and operational accountability. We should not put an enterprise badge on a demo and call it enterprise-ready.
+
+Our immediate target is a standout PACE experience with a credible path to enterprise readiness—not a collection of unfinished enterprise features.
+
+When AI Studio finishes, share its actual implementation report and the updated Vercel build log. We can then audit what was genuinely implemented and identify the next highest-impact work.

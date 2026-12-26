@@ -20,7 +20,7 @@ const WEEKDAYS_HI = ['रवि', 'सोम', 'मंगल', 'बुध', 'ग
 const WEEKDAYS_GU = ['રવિ', 'સોમ', 'મંગળ', 'બુધ', 'ગુરુ', 'શુક્ર', 'શનિ'];
 
 export const CalendarScreen: React.FC = () => {
-  const { state, today, paySubscriptionNow, t } = useApp();
+  const { state, today, workspaceMode, scopedTransactions, paySubscriptionNow, t } = useApp();
   const lang = state.preferences.language;
 
   const [viewMonthKey, setViewMonthKey] = useState<string>(() => getMonthKey(today));
@@ -47,6 +47,11 @@ export const CalendarScreen: React.FC = () => {
     return cells;
   }, [viewMonthKey]);
 
+  const workspaceSubs = useMemo(
+    () => (workspaceMode === 'personal' ? state.subscriptions : []),
+    [workspaceMode, state.subscriptions]
+  );
+
   // Group events by YYYY-MM-DD for viewed month
   const eventsByDate = useMemo(() => {
     const map = new Map<
@@ -58,15 +63,16 @@ export const CalendarScreen: React.FC = () => {
       }
     >();
 
-    for (const tx of state.transactions) {
+    for (const tx of scopedTransactions) {
+      if (tx.type === 'transfer') continue;
       if (getMonthKey(tx.date) !== viewMonthKey) continue;
       const entry = map.get(tx.date) ?? { expenseTotal: 0, incomeTotal: 0, renewalCount: 0 };
       if (tx.type === 'expense') entry.expenseTotal += tx.amountPaise;
-      else entry.incomeTotal += tx.amountPaise;
+      else if (tx.type === 'income') entry.incomeTotal += tx.amountPaise;
       map.set(tx.date, entry);
     }
 
-    for (const sub of state.subscriptions) {
+    for (const sub of workspaceSubs) {
       if (sub.status !== 'active') continue;
       if (getMonthKey(sub.nextRenewalDate) !== viewMonthKey) continue;
       const entry = map.get(sub.nextRenewalDate) ?? {
@@ -79,22 +85,22 @@ export const CalendarScreen: React.FC = () => {
     }
 
     return map;
-  }, [state.transactions, state.subscriptions, viewMonthKey]);
+  }, [scopedTransactions, workspaceSubs, viewMonthKey]);
 
   const selectedTransactions = useMemo(
-    () => state.transactions.filter((tx) => tx.date === selectedDate),
-    [state.transactions, selectedDate]
+    () => scopedTransactions.filter((tx) => tx.date === selectedDate),
+    [scopedTransactions, selectedDate]
   );
 
   const selectedRenewals = useMemo(
     () =>
-      state.subscriptions
+      workspaceSubs
         .filter((s) => s.status === 'active' && s.nextRenewalDate === selectedDate)
         .map((sub) => ({
           sub,
-          info: getSubscriptionRenewalInfo(sub, today, state.transactions),
+          info: getSubscriptionRenewalInfo(sub, today, scopedTransactions),
         })),
-    [state.subscriptions, selectedDate, today, state.transactions]
+    [workspaceSubs, selectedDate, today, scopedTransactions]
   );
 
   return (

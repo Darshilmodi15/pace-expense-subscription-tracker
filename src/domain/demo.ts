@@ -1,4 +1,12 @@
-import type { BudgetsConfig, Subscription, Transaction } from './types';
+import type {
+  Account,
+  Bill,
+  BudgetsConfig,
+  BusinessWorkspaceState,
+  SavingsGoal,
+  Subscription,
+  Transaction,
+} from './types';
 import {
   addDays,
   addMonthsToMonthKey,
@@ -14,6 +22,10 @@ export interface DemoDataset {
   transactions: Transaction[];
   subscriptions: Subscription[];
   budgets: BudgetsConfig;
+  accounts: Account[];
+  savingsGoals: SavingsGoal[];
+  bills: Bill[];
+  business: BusinessWorkspaceState;
 }
 
 function dateInMonth(monthKey: string, desiredDay: number, maxDay?: number): string {
@@ -24,16 +36,9 @@ function dateInMonth(monthKey: string, desiredDay: number, maxDay?: number): str
 }
 
 /**
- * Generates deterministic, coherent 6-month demo data relative to `today`.
+ * Generates deterministic, coherent 6-month personal + business demo data relative to `today`.
  * Uses stable IDs so loading twice never duplicates anything.
- *
- * Designed invariants for judges:
- * - 6 months of income & expense history across all 6 expense categories (fills 6-month chart)
- * - Overall budget carry-over demonstrates positive -> negative -> positive transitions
- * - Food budget in warning (>= 80% and < 100%) + clear +32% MoM increase insight
- * - Shopping budget exceeded (>= 100%)
- * - All other categories healthy so Overview highlights 1 Exceeded + 1 Warning cleanly
- * - Monthly & yearly subscriptions, active & paused, overdue + due within 7 days + upcoming
+ * Preserves all exact Turn 1 personal carry-over, budget alert, and analytics invariants!
  */
 export function buildDemoDataset(today: string): DemoDataset {
   const todayParts = parseDateParts(today) ?? { year: 2026, month: 6, day: 15 };
@@ -53,9 +58,56 @@ export function buildDemoDataset(today: string): DemoDataset {
       Rent: rupeesToPaise(20_000),
       Shopping: rupeesToPaise(6_000),
       Bills: rupeesToPaise(5_000),
-      Other: rupeesToPaise(8_000),
+      Other: rupeesToPaise(10_000),
     },
   };
+
+  const accounts: Account[] = [
+    {
+      id: 'demo-acc-hdfc',
+      name: 'HDFC Preferred Savings',
+      kind: 'bank',
+      institution: 'HDFC Bank',
+      openingBalancePaise: rupeesToPaise(145_000),
+      workspace: 'personal',
+      lastReconciledDate: dateInMonth(m1, 28),
+      reconciledBalancePaise: rupeesToPaise(288_400),
+    },
+    {
+      id: 'demo-acc-cash',
+      name: 'Daily Cash Wallet',
+      kind: 'cash',
+      institution: 'Cash on Hand',
+      openingBalancePaise: rupeesToPaise(12_000),
+      workspace: 'personal',
+    },
+    {
+      id: 'demo-acc-icici-cc',
+      name: 'ICICI Coral Credit Card',
+      kind: 'credit_card',
+      institution: 'ICICI Bank',
+      openingBalancePaise: rupeesToPaise(-4_200),
+      workspace: 'personal',
+    },
+    {
+      id: 'demo-acc-biz-current',
+      name: 'Kotak Operating Current',
+      kind: 'bank',
+      institution: 'Kotak Mahindra Bank',
+      openingBalancePaise: rupeesToPaise(640_000),
+      workspace: 'business',
+      lastReconciledDate: dateInMonth(m1, 28),
+      reconciledBalancePaise: rupeesToPaise(812_500),
+    },
+    {
+      id: 'demo-acc-biz-card',
+      name: 'Corporate Expense Card',
+      kind: 'credit_card',
+      institution: 'HDFC Corporate',
+      openingBalancePaise: rupeesToPaise(-18_500),
+      workspace: 'business',
+    },
+  ];
 
   const tx = (
     id: string,
@@ -64,7 +116,8 @@ export function buildDemoDataset(today: string): DemoDataset {
     category: Transaction['category'],
     rupees: number,
     note: string,
-    recurring = false
+    recurring = false,
+    accountId = 'demo-acc-hdfc'
   ): Transaction => ({
     id: `demo-tx-${id}`,
     date,
@@ -73,50 +126,38 @@ export function buildDemoDataset(today: string): DemoDataset {
     amountPaise: rupeesToPaise(rupees),
     note,
     recurring,
+    workspace: 'personal',
+    accountId,
   });
 
-  // Carry-over budget math (Overall monthly budget = 55,000):
-  // m5 spent = 55,000 -> closing 0
-  // m4 spent = 55,000 -> closing 0
-  // m3 spent = 51,000 -> closing +4,000
-  // m2 spent = 60,500 -> closing -1,500 (negative carry-over!)
-  // m1 spent = 50,500 -> closing +3,000 (recovered positive carry-over!)
-  // m0 available = 58,000, spent = 39,900 -> remaining 18,100
-  //
-  // Category carry-over math entering m0:
-  // Food (10k/mo): m5=10k, m4=10k, m3=10k, m2=13.5k, m1=6.5k -> opening m0 = 0; m0 spent = 8,600 (86% WARNING, +32% vs m1!)
-  // Shopping (6k/mo): m5..m1 = 6k each -> opening m0 = 0; m0 spent = 6,850 (114% EXCEEDED!)
-  // Rent (20k/mo): 18k each month -> healthy positive carry-over
-  // Travel (6k/mo): m5=6k, m4=6k, m3=5k, m2=9k, m1=4k -> opening m0 = 0; m0 spent = 2,850 (48% OK)
-  // Bills (5k/mo): m5=5k, m4=5k, m3=4.8k, m2=4.5k, m1=4.6k -> healthy positive carry-over
-  // Other (8k/mo): m5=10k? No: m5=8k, m4=8k, m3=7.2k, m2=9.5k, m1=7.4k -> opening m0 = -0.1k -> avail 7.9k; m0 spent = 1,150 (15% OK)
-  // Let's verify exact monthly totals:
-  // m5: 18k + 10k + 6k + 6k + 5k + 10k? Wait: 18+10+6+6+5+10 = 55k (Other=10k -> -2k)
-  // Let's keep m5 & m4 Other = 8k, Rent = 20k? Wait Rent=18k -> 18+10+6+6+5+8 = 53k -> +2k each month.
-  // Even cleaner: set Rent=18k, Food=10k, Travel=6k, Shopping=6k, Bills=5k, Other=10k? No, set Other budget = 8,000 and Travel budget = 6,000, Rent budget = 18,000 (exact rent), Bills = 5,000:
-  // Sum of category budgets = 10 + 6 + 18 + 6 + 5 + 10? Let's check:
-  // Rent=20k (spend 18k/mo in m5..m0 -> +2k/mo surplus)
-  // Wait let's sum m5 & m4 exactly to 55,000 while keeping every category healthy:
-  // m5: Rent 18,000 + Food 10,000 + Travel 6,000 + Shopping 6,000 + Bills 5,000 + Other 10,000 = 55,000
-  // m4: Rent 18,000 + Food 10,000 + Travel 6,000 + Shopping 6,000 + Bills 5,000 + Other 10,000 = 55,000
-  // m3: Rent 18,000 + Food 10,000 + Travel 5,000 + Shopping 6,000 + Bills 4,800 + Other 7,200 = 51,000 (+4,000)
-  // m2: Rent 18,000 + Food 13,500 + Travel 9,000 + Shopping 6,000 + Bills 4,500 + Other 9,500 = 60,500 (-1,500)
-  // m1: Rent 18,000 + Food 6,500 + Travel 4,000 + Shopping 6,000 + Bills 4,600 + Other 11,400? Wait: 18+6.5+4+6+4.6 = 39.1 -> Other=11,400 -> 50,500 (+3,000)
-  // Check Other budget = 10,000/mo! Total Other m5..m1 = 10 + 10 + 7.2 + 9.5 + 11.4 = 48.1k vs 50k budget -> opening m0 = +1,900 -> available 11,900 -> m0 spent 1,150 (10% OK!).
-  // Check Travel budget = 6,000/mo! Total Travel m5..m1 = 6 + 6 + 5 + 9 + 4 = 30k vs 30k budget -> opening m0 = 0 -> available 6,000 -> m0 spent 2,850 (48% OK!).
-  // Check Bills budget = 5,000/mo! Total Bills m5..m1 = 5 + 5 + 4.8 + 4.5 + 4.6 = 23.9k vs 25k -> opening +1,100 -> available 6,100 -> m0 spent 2,450 (40% OK!).
-  // Check Rent budget = 20,000/mo! m0 spent 18,000 -> healthy!
-  // Check Food budget = 10,000/mo! Total Food m5..m1 = 10 + 10 + 10 + 13.5 + 6.5 = 50k vs 50k -> opening 0 -> available 10,000 -> m0 spent 8,600 (86% WARNING! +32% vs m1!).
-  // Check Shopping budget = 6,000/mo! Total Shopping m5..m1 = 30k vs 30k -> opening 0 -> available 6,000 -> m0 spent 6,850 (114% EXCEEDED!).
-  budgets.categories.Other = rupeesToPaise(10_000);
+  const bizTx = (
+    id: string,
+    date: string,
+    type: 'expense' | 'income',
+    category: Transaction['category'],
+    rupees: number,
+    note: string,
+    recurring = false,
+    accountId = 'demo-acc-biz-current'
+  ): Transaction => ({
+    id: `demo-biz-tx-${id}`,
+    date,
+    type,
+    category,
+    amountPaise: rupeesToPaise(rupees),
+    note,
+    recurring,
+    workspace: 'business',
+    accountId,
+  });
 
   const transactions: Transaction[] = [
     // --- Month -5 (m5): Income 78,000 | Expense 55,000 (closing 0) ---
     tx('m5-inc-1', dateInMonth(m5, 1), 'income', 'Income', 78_000, 'Monthly salary credit', true),
     tx('m5-rent', dateInMonth(m5, 2), 'expense', 'Rent', 18_000, 'Apartment rent — Indiranagar', true),
     tx('m5-food', dateInMonth(m5, 12), 'expense', 'Food', 10_000, 'Groceries & dining out'),
-    tx('m5-travel', dateInMonth(m5, 14), 'expense', 'Travel', 6_000, 'Cab commute & metro pass'),
-    tx('m5-shop', dateInMonth(m5, 17), 'expense', 'Shopping', 6_000, 'Seasonal wardrobe refresh'),
+    tx('m5-travel', dateInMonth(m5, 14), 'expense', 'Travel', 6_000, 'Cab commute & metro pass', false, 'demo-acc-cash'),
+    tx('m5-shop', dateInMonth(m5, 17), 'expense', 'Shopping', 6_000, 'Seasonal wardrobe refresh', false, 'demo-acc-icici-cc'),
     tx('m5-bills', dateInMonth(m5, 7), 'expense', 'Bills', 5_000, 'Electricity, gas & broadband', true),
     tx('m5-other', dateInMonth(m5, 22), 'expense', 'Other', 10_000, 'Preventive health checkup & books'),
 
@@ -125,7 +166,7 @@ export function buildDemoDataset(today: string): DemoDataset {
     tx('m4-rent', dateInMonth(m4, 2), 'expense', 'Rent', 18_000, 'Apartment rent — Indiranagar', true),
     tx('m4-food', dateInMonth(m4, 11), 'expense', 'Food', 10_000, 'Supermarket & weekend cafes'),
     tx('m4-travel', dateInMonth(m4, 15), 'expense', 'Travel', 6_000, 'Weekend road trip fuel & tolls'),
-    tx('m4-shop', dateInMonth(m4, 18), 'expense', 'Shopping', 6_000, 'Mechanical keyboard & mouse pad'),
+    tx('m4-shop', dateInMonth(m4, 18), 'expense', 'Shopping', 6_000, 'Mechanical keyboard & mouse pad', false, 'demo-acc-icici-cc'),
     tx('m4-bills', dateInMonth(m4, 7), 'expense', 'Bills', 5_000, 'Power, mobile & fiber internet', true),
     tx('m4-other', dateInMonth(m4, 24), 'expense', 'Other', 10_000, 'Home water purifier annual service'),
 
@@ -134,8 +175,8 @@ export function buildDemoDataset(today: string): DemoDataset {
     tx('m3-rent', dateInMonth(m3, 2), 'expense', 'Rent', 18_000, 'Apartment rent — Indiranagar', true),
     tx('m3-food-1', dateInMonth(m3, 8), 'expense', 'Food', 5_400, 'Monthly groceries & fresh produce'),
     tx('m3-food-2', dateInMonth(m3, 19), 'expense', 'Food', 4_600, 'Weekend dining & cafes'),
-    tx('m3-travel', dateInMonth(m3, 12), 'expense', 'Travel', 5_000, 'Metro card & airport cabs'),
-    tx('m3-shop', dateInMonth(m3, 16), 'expense', 'Shopping', 6_000, 'Workwear shirts & accessories'),
+    tx('m3-travel', dateInMonth(m3, 12), 'expense', 'Travel', 5_000, 'Metro card & airport cabs', false, 'demo-acc-cash'),
+    tx('m3-shop', dateInMonth(m3, 16), 'expense', 'Shopping', 6_000, 'Workwear shirts & accessories', false, 'demo-acc-icici-cc'),
     tx('m3-bills', dateInMonth(m3, 7), 'expense', 'Bills', 4_800, 'Electricity, gas & fiber internet', true),
     tx('m3-other', dateInMonth(m3, 23), 'expense', 'Other', 7_200, 'Dental checkup & online courses'),
 
@@ -145,8 +186,8 @@ export function buildDemoDataset(today: string): DemoDataset {
     tx('m2-rent', dateInMonth(m2, 2), 'expense', 'Rent', 18_000, 'Apartment rent — Indiranagar', true),
     tx('m2-food-1', dateInMonth(m2, 9), 'expense', 'Food', 7_200, 'Groceries & family dinner hosting'),
     tx('m2-food-2', dateInMonth(m2, 21), 'expense', 'Food', 6_300, 'Restaurants & food delivery'),
-    tx('m2-travel', dateInMonth(m2, 15), 'expense', 'Travel', 9_000, 'Return flight to Jaipur'),
-    tx('m2-shop', dateInMonth(m2, 18), 'expense', 'Shopping', 6_000, 'Noise-cancelling earbuds'),
+    tx('m2-travel', dateInMonth(m2, 15), 'expense', 'Travel', 9_000, 'Return flight to Jaipur', false, 'demo-acc-icici-cc'),
+    tx('m2-shop', dateInMonth(m2, 18), 'expense', 'Shopping', 6_000, 'Noise-cancelling earbuds', false, 'demo-acc-icici-cc'),
     tx('m2-bills', dateInMonth(m2, 7), 'expense', 'Bills', 4_500, 'Utility bills & broadband', true),
     tx('m2-other', dateInMonth(m2, 24), 'expense', 'Other', 9_500, 'Home ergonomics chair & tools'),
 
@@ -154,9 +195,9 @@ export function buildDemoDataset(today: string): DemoDataset {
     tx('m1-inc-1', dateInMonth(m1, 1), 'income', 'Income', 85_000, 'Monthly salary credit', true),
     tx('m1-rent', dateInMonth(m1, 2), 'expense', 'Rent', 18_000, 'Apartment rent — Indiranagar', true),
     tx('m1-food-1', dateInMonth(m1, 6), 'expense', 'Food', 3_900, 'Supermarket & organic vegetables'),
-    tx('m1-food-2', dateInMonth(m1, 18), 'expense', 'Food', 2_600, 'Coffee & weekday lunches'),
+    tx('m1-food-2', dateInMonth(m1, 18), 'expense', 'Food', 2_600, 'Coffee & weekday lunches', false, 'demo-acc-cash'),
     tx('m1-travel', dateInMonth(m1, 11), 'expense', 'Travel', 4_000, 'Fuel & intercity cab'),
-    tx('m1-shop', dateInMonth(m1, 15), 'expense', 'Shopping', 6_000, 'Kitchen blender & glassware'),
+    tx('m1-shop', dateInMonth(m1, 15), 'expense', 'Shopping', 6_000, 'Kitchen blender & glassware', false, 'demo-acc-icici-cc'),
     tx('m1-bills', dateInMonth(m1, 7), 'expense', 'Bills', 4_600, 'Power bill, mobile & fiber', true),
     tx('m1-other', dateInMonth(m1, 22), 'expense', 'Other', 11_400, 'Health insurance top-up & gifts'),
 
@@ -167,13 +208,40 @@ export function buildDemoDataset(today: string): DemoDataset {
     tx('m0-bills-1', dateInMonth(m0, Math.min(3, maxDayM0), maxDayM0), 'expense', 'Bills', 1_179, 'JioFiber 300Mbps broadband', true),
     tx('m0-bills-2', dateInMonth(m0, Math.min(5, maxDayM0), maxDayM0), 'expense', 'Bills', 1_271, 'BESCOM electricity bill'),
     tx('m0-food-1', dateInMonth(m0, Math.min(4, maxDayM0), maxDayM0), 'expense', 'Food', 3_450, 'Blinkit weekly groceries'),
-    tx('m0-food-2', dateInMonth(m0, Math.min(9, maxDayM0), maxDayM0), 'expense', 'Food', 2_750, 'Dinner at Toit with friends'),
-    tx('m0-food-3', dateInMonth(m0, Math.min(12, maxDayM0), maxDayM0), 'expense', 'Food', 2_400, 'Blue Tokai coffee & Swiggy lunches'),
-    tx('m0-shop-1', dateInMonth(m0, Math.min(6, maxDayM0), maxDayM0), 'expense', 'Shopping', 4_950, 'Asics running shoes'),
-    tx('m0-shop-2', dateInMonth(m0, Math.min(11, maxDayM0), maxDayM0), 'expense', 'Shopping', 1_900, 'Desk lamp & cable organizer'),
+    tx('m0-food-2', dateInMonth(m0, Math.min(9, maxDayM0), maxDayM0), 'expense', 'Food', 2_750, 'Dinner at Toit with friends', false, 'demo-acc-icici-cc'),
+    tx('m0-food-3', dateInMonth(m0, Math.min(12, maxDayM0), maxDayM0), 'expense', 'Food', 2_400, 'Blue Tokai coffee & Swiggy lunches', false, 'demo-acc-cash'),
+    tx('m0-shop-1', dateInMonth(m0, Math.min(6, maxDayM0), maxDayM0), 'expense', 'Shopping', 4_950, 'Asics running shoes', false, 'demo-acc-icici-cc'),
+    tx('m0-shop-2', dateInMonth(m0, Math.min(11, maxDayM0), maxDayM0), 'expense', 'Shopping', 1_900, 'Desk lamp & cable organizer', false, 'demo-acc-icici-cc'),
     tx('m0-travel-1', dateInMonth(m0, Math.min(7, maxDayM0), maxDayM0), 'expense', 'Travel', 1_650, 'Uber rides & airport shuttle'),
-    tx('m0-travel-2', dateInMonth(m0, Math.min(13, maxDayM0), maxDayM0), 'expense', 'Travel', 1_200, 'Namma Metro smart card top-up'),
+    tx('m0-travel-2', dateInMonth(m0, Math.min(13, maxDayM0), maxDayM0), 'expense', 'Travel', 1_200, 'Namma Metro smart card top-up', false, 'demo-acc-cash'),
     tx('m0-other-1', dateInMonth(m0, Math.min(10, maxDayM0), maxDayM0), 'expense', 'Other', 1_150, 'Pharmacy & paperback books'),
+
+    // Internal personal transfer (does NOT double count in budgets or analytics!)
+    {
+      id: 'demo-tx-m0-xfer-1',
+      date: dateInMonth(m0, Math.min(5, maxDayM0), maxDayM0),
+      type: 'transfer',
+      category: 'Transfer',
+      amountPaise: rupeesToPaise(8_000),
+      note: 'Credit card mid-month settlement',
+      recurring: false,
+      workspace: 'personal',
+      accountId: 'demo-acc-hdfc',
+      transferToAccountId: 'demo-acc-icici-cc',
+    },
+
+    // --- Business Workspace Transactions (separate from Personal totals) ---
+    bizTx('m2-rev-1', dateInMonth(m2, 5), 'income', 'Income', 340_000, 'Retainer payout — Verve Logistics'),
+    bizTx('m2-exp-1', dateInMonth(m2, 8), 'expense', 'Rent', 65_000, 'Bengaluru co-working studio lease', true),
+    bizTx('m2-exp-2', dateInMonth(m2, 14), 'expense', 'Bills', 48_000, 'AWS & cloud observability stack', true),
+    bizTx('m1-rev-1', dateInMonth(m1, 4), 'income', 'Income', 415_000, 'Milestone invoice — Northstar Retail'),
+    bizTx('m1-exp-1', dateInMonth(m1, 6), 'expense', 'Rent', 65_000, 'Bengaluru co-working studio lease', true),
+    bizTx('m1-exp-2', dateInMonth(m1, 12), 'expense', 'Bills', 52_000, 'Cloud infrastructure & SaaS seats', true),
+    bizTx('m1-exp-3', dateInMonth(m1, 19), 'expense', 'Travel', 28_500, 'Mumbai client discovery visit', false, 'demo-acc-biz-card'),
+    bizTx('m0-rev-1', dateInMonth(m0, Math.min(3, maxDayM0), maxDayM0), 'income', 'Income', 460_000, 'Quarterly platform retainer — Verve Logistics'),
+    bizTx('m0-exp-1', dateInMonth(m0, Math.min(2, maxDayM0), maxDayM0), 'expense', 'Rent', 65_000, 'Bengaluru co-working studio lease', true),
+    bizTx('m0-exp-2', dateInMonth(m0, Math.min(7, maxDayM0), maxDayM0), 'expense', 'Bills', 54_200, 'AWS production & workspace licenses', true),
+    bizTx('m0-exp-3', dateInMonth(m0, Math.min(10, maxDayM0), maxDayM0), 'expense', 'Other', 32_000, 'Legal & GST compliance retainer'),
   ];
 
   const renewalSoon = addDays(today, 3);
@@ -252,10 +320,269 @@ export function buildDemoDataset(today: string): DemoDataset {
     },
   ];
 
+  const savingsGoals: SavingsGoal[] = [
+    {
+      id: 'demo-goal-emergency',
+      name: '6-Month Emergency Reserve',
+      description: 'Liquid cash cushion covering rent, groceries, and fixed obligations.',
+      targetAmountPaise: rupeesToPaise(300_000),
+      targetDate: addDays(today, 220),
+      monthlyCommitmentPaise: rupeesToPaise(20_000),
+      contributions: [
+        { id: 'demo-gc-1', date: dateInMonth(m3, 5), amountPaise: rupeesToPaise(75_000), note: 'Initial reserve transfer' },
+        { id: 'demo-gc-2', date: dateInMonth(m2, 5), amountPaise: rupeesToPaise(60_000), note: 'Bonus allocation' },
+        { id: 'demo-gc-3', date: dateInMonth(m1, 5), amountPaise: rupeesToPaise(50_000), note: 'Monthly savings sweep' },
+        { id: 'demo-gc-4', date: dateInMonth(m0, Math.min(5, maxDayM0), maxDayM0), amountPaise: rupeesToPaise(25_000), note: 'Current month top-up' },
+      ],
+    },
+    {
+      id: 'demo-goal-japan',
+      name: 'Kyoto & Tokyo Autumn Trip',
+      description: 'Flights, rail pass, and boutique stays.',
+      targetAmountPaise: rupeesToPaise(180_000),
+      targetDate: addDays(today, 150),
+      monthlyCommitmentPaise: rupeesToPaise(15_000),
+      contributions: [
+        { id: 'demo-gc-5', date: dateInMonth(m2, 12), amountPaise: rupeesToPaise(35_000), note: 'Travel fund seed' },
+        { id: 'demo-gc-6', date: dateInMonth(m1, 12), amountPaise: rupeesToPaise(30_000), note: 'Freelance earnings transfer' },
+      ],
+    },
+    {
+      id: 'demo-goal-macbook',
+      name: 'Workstation Upgrade',
+      description: 'Next-gen laptop and 5K monitor for studio work.',
+      targetAmountPaise: rupeesToPaise(150_000),
+      targetDate: addDays(today, 90),
+      monthlyCommitmentPaise: rupeesToPaise(10_000),
+      contributions: [
+        { id: 'demo-gc-7', date: dateInMonth(m1, 18), amountPaise: rupeesToPaise(45_000), note: 'Equipment reserve' },
+      ],
+    },
+  ];
+
+  const bills: Bill[] = [
+    {
+      id: 'demo-bill-society',
+      name: 'Apartment Maintenance Dues',
+      amountPaise: rupeesToPaise(4_200),
+      dueDate: addDays(today, 4),
+      category: 'Bills',
+      recurrence: 'monthly',
+      status: 'unpaid',
+      workspace: 'personal',
+      note: 'RWA monthly upkeep & water charges',
+    },
+    {
+      id: 'demo-bill-insurance',
+      name: 'Family Health Policy Premium',
+      amountPaise: rupeesToPaise(14_800),
+      dueDate: addDays(today, 19),
+      category: 'Other',
+      recurrence: 'yearly',
+      status: 'unpaid',
+      workspace: 'personal',
+      note: 'HDFC Ergo annual renewal',
+    },
+    {
+      id: 'demo-bill-biz-gst',
+      name: 'Monthly GST Filing & Settlement',
+      amountPaise: rupeesToPaise(38_500),
+      dueDate: addDays(today, 5),
+      category: 'Bills',
+      recurrence: 'monthly',
+      status: 'unpaid',
+      workspace: 'business',
+      note: 'GSTR-3B statutory remittance',
+    },
+  ];
+
+  const business: BusinessWorkspaceState = {
+    organizationName: 'Meridian Studio Pvt. Ltd.',
+    activeActorMemberId: 'demo-member-ananya',
+    budgets: {
+      overallMonthlyPaise: rupeesToPaise(250_000),
+      categories: {
+        Rent: rupeesToPaise(70_000),
+        Bills: rupeesToPaise(65_000),
+        Travel: rupeesToPaise(35_000),
+        Food: rupeesToPaise(20_000),
+        Shopping: rupeesToPaise(25_000),
+        Other: rupeesToPaise(35_000),
+      },
+    },
+    teamMembers: [
+      {
+        id: 'demo-member-ananya',
+        name: 'Ananya Rao',
+        email: 'ananya@meridianstudio.in',
+        role: 'finance_manager',
+        department: 'Finance',
+        status: 'active',
+      },
+      {
+        id: 'demo-member-rohan',
+        name: 'Rohan Mehta',
+        email: 'rohan@meridianstudio.in',
+        role: 'owner',
+        department: 'Executive',
+        status: 'active',
+      },
+      {
+        id: 'demo-member-dev',
+        name: 'Dev Patel',
+        email: 'dev@meridianstudio.in',
+        role: 'employee',
+        department: 'Engineering',
+        status: 'active',
+      },
+      {
+        id: 'demo-member-meera',
+        name: 'Meera Nair',
+        email: 'meera@meridianstudio.in',
+        role: 'accountant',
+        department: 'Accounting',
+        status: 'active',
+      },
+    ],
+    expenseRequests: [
+      {
+        id: 'demo-req-1',
+        date: addDays(today, -1),
+        submittedByMemberId: 'demo-member-dev',
+        category: 'Bills',
+        amountPaise: rupeesToPaise(14_500),
+        vendorName: 'Figma Organization',
+        department: 'Engineering',
+        note: 'Quarterly design system seats renewal',
+        status: 'pending',
+      },
+      {
+        id: 'demo-req-2',
+        date: addDays(today, -3),
+        submittedByMemberId: 'demo-member-dev',
+        category: 'Travel',
+        amountPaise: rupeesToPaise(11_800),
+        vendorName: 'IndiGo Airlines',
+        department: 'Engineering',
+        note: 'Client onboarding flight BLR-HYD',
+        status: 'pending',
+      },
+      {
+        id: 'demo-req-3',
+        date: addDays(today, -8),
+        submittedByMemberId: 'demo-member-meera',
+        category: 'Other',
+        amountPaise: rupeesToPaise(9_200),
+        vendorName: 'ClearTax Pro',
+        department: 'Accounting',
+        note: 'Annual e-invoicing compliance add-on',
+        status: 'approved',
+        reviewedByMemberId: 'demo-member-ananya',
+        reviewedDate: addDays(today, -7),
+        reviewComment: 'Verified against Q2 compliance budget.',
+      },
+    ],
+    contacts: [
+      {
+        id: 'demo-contact-verve',
+        type: 'customer',
+        name: 'Verve Logistics Ltd.',
+        email: 'ap@vervelogistics.in',
+        gstin: '29AABCV4821F1Z5',
+        paymentTermsDays: 15,
+        notes: 'Enterprise product design retainer',
+      },
+      {
+        id: 'demo-contact-northstar',
+        type: 'customer',
+        name: 'Northstar Retail Group',
+        email: 'finance@northstarretail.in',
+        gstin: '27AADCN9014K1Z2',
+        paymentTermsDays: 30,
+        notes: 'Commerce analytics modernization',
+      },
+      {
+        id: 'demo-contact-aws',
+        type: 'vendor',
+        name: 'Amazon Web Services India',
+        email: 'billing@aws-india.example',
+        gstin: '29AABCA8081C1Z8',
+        paymentTermsDays: 15,
+        notes: 'Cloud hosting & managed Postgres',
+      },
+    ],
+    invoices: [
+      {
+        id: 'demo-inv-1',
+        invoiceNumber: 'INV-2026-041',
+        direction: 'receivable',
+        contactId: 'demo-contact-northstar',
+        contactName: 'Northstar Retail Group',
+        issueDate: addDays(today, -12),
+        dueDate: addDays(today, 18),
+        amountPaise: rupeesToPaise(285_000),
+        status: 'sent',
+        note: 'Phase 2 Analytics Rollout Milestone',
+      },
+      {
+        id: 'demo-inv-2',
+        invoiceNumber: 'INV-2026-038',
+        direction: 'receivable',
+        contactId: 'demo-contact-verve',
+        contactName: 'Verve Logistics Ltd.',
+        issueDate: addDays(today, -28),
+        dueDate: addDays(today, -4),
+        amountPaise: rupeesToPaise(125_000),
+        status: 'overdue',
+        note: 'Add-on sprint: CFO reporting portal',
+      },
+      {
+        id: 'demo-inv-3',
+        invoiceNumber: 'BILL-AWS-0626',
+        direction: 'payable',
+        contactId: 'demo-contact-aws',
+        contactName: 'Amazon Web Services India',
+        issueDate: addDays(today, -5),
+        dueDate: addDays(today, 10),
+        amountPaise: rupeesToPaise(49_800),
+        status: 'sent',
+        note: 'Production cluster & storage usage',
+      },
+    ],
+    auditLog: [
+      {
+        id: 'demo-audit-1',
+        timestampIso: `${addDays(today, -7)}T14:22:00+05:30`,
+        actorName: 'Ananya Rao',
+        actorRole: 'finance_manager',
+        workspace: 'business',
+        action: 'expense.approved',
+        targetType: 'expense_request',
+        targetId: 'demo-req-3',
+        summary: 'Approved ClearTax Pro expense (Accounting): Verified against Q2 compliance budget.',
+      },
+      {
+        id: 'demo-audit-2',
+        timestampIso: `${addDays(today, -12)}T10:05:00+05:30`,
+        actorName: 'Meera Nair',
+        actorRole: 'accountant',
+        workspace: 'business',
+        action: 'invoice.issued',
+        targetType: 'invoice',
+        targetId: 'demo-inv-1',
+        summary: 'Issued receivable invoice INV-2026-041 to Northstar Retail Group.',
+      },
+    ],
+  };
+
   return {
     transactions,
     subscriptions,
     budgets,
+    accounts,
+    savingsGoals,
+    bills,
+    business,
   };
 }
 
@@ -264,17 +591,37 @@ export function mergeDemoDataset(
     transactions: Transaction[];
     subscriptions: Subscription[];
     budgets: BudgetsConfig;
+    accounts?: Account[];
+    savingsGoals?: SavingsGoal[];
+    bills?: Bill[];
   },
   today: string
 ): DemoDataset {
   const demo = buildDemoDataset(today);
 
-  const nonDemoTransactions = existing.transactions.filter((t) => !t.id.startsWith('demo-tx-'));
-  const nonDemoSubscriptions = existing.subscriptions.filter((s) => !s.id.startsWith('demo-sub-'));
+  const nonDemoTransactions = existing.transactions.filter(
+    (t) => !t.id.startsWith('demo-tx-') && !t.id.startsWith('demo-biz-tx-')
+  );
+  const nonDemoSubscriptions = existing.subscriptions.filter(
+    (s) => !s.id.startsWith('demo-sub-')
+  );
+  const nonDemoAccounts = (existing.accounts ?? []).filter(
+    (a) => !a.id.startsWith('demo-acc-')
+  );
+  const nonDemoGoals = (existing.savingsGoals ?? []).filter(
+    (g) => !g.id.startsWith('demo-goal-')
+  );
+  const nonDemoBills = (existing.bills ?? []).filter(
+    (b) => !b.id.startsWith('demo-bill-')
+  );
 
   return {
     transactions: [...demo.transactions, ...nonDemoTransactions],
     subscriptions: [...demo.subscriptions, ...nonDemoSubscriptions],
     budgets: demo.budgets,
+    accounts: [...demo.accounts, ...nonDemoAccounts],
+    savingsGoals: [...demo.savingsGoals, ...nonDemoGoals],
+    bills: [...demo.bills, ...nonDemoBills],
+    business: demo.business,
   };
 }

@@ -1,0 +1,738 @@
+PACE — Product Strategy & Rebuild Blueprint
+Direction confirmed
+ Personal + Business
+
+
+We're building PACE as one financial platform serving individuals, households, freelancers, founders and small businesses.
+
+That changes the product strategy significantly. We shouldn't build two disconnected applications, nor should we turn the personal finance tracker into an accounting system overnight.
+
+My recommendation is a shared financial platform with two experiences:
+- PACE Personal: Understand, organise and improve your personal finances.
+- PACE Business: Understand business cash flow, manage expenses, control budgets and coordinate financial activity.
+They share the same design language, financial foundations, reporting engine and account infrastructure, but have different workflows, permissions and terminology.
+
+The most important principle for this rebuild:
+
+Preserve what already works. Redesign what feels generic. Add what makes the product credible. Build infrastructure that can support real users.
+
+And we need to separate three levels of completion:
+1. A compelling, working hackathon demonstration.
+2. A reliable multi-user product with proper data security.
+3. A commercially deployable financial platform.
+We should design for all three, but never claim level three merely because level one looks impressive.
+1. What I could verify in the existing repository
+I checked the accessible files in your GitHub repository, including its current package.json and vite.config.ts.
+
+There is a concrete dependency conflict behind the Vercel failure:
+Package	Current configuration
+Vite	^8.3.0 — resolves to 8.4.6
+esbuild	^0.25.0
+Vite's peer requirement in the build log	^0.27.0 or ^0.28.0
+Recommended repair: inspect whether the application imports esbuild directly. If it doesn't, remove the unnecessary direct esbuild dev dependency and regenerate the lockfile. If it does, align it with a compatible version. Then run a clean dependency installation, tests, TypeScript check and production build.
+
+Do not use --force or --legacy-peer-deps to hide the mismatch.
+
+The existing Vite configuration also contains AI Studio-specific asset-copying and HMR settings. Those should be preserved unless the actual build proves they are broken.
+
+I could not retrieve the complete repository tree through the connected GitHub interface, so I won't pretend I've completed a full source-code audit. The plan below treats the reported existing features as capabilities to preserve, not as independently verified code.
+2. The complete PACE product strategy
+PACE
+Product Strategy, Architecture & Rebuild Roadmap
+Product direction: Unified personal and small-business financial management platform
+Tagline: Your money. Your momentum.
+Initial audiences: Individuals, households, young professionals, freelancers, founders and small businesses.
+1. Product vision
+PACE is a financial management platform that helps people and businesses understand their financial position, organise their money, plan ahead and make better financial decisions.
+
+PACE should bring together financial tracking, planning, recurring obligations, budgeting, savings, reporting and financial insights in one coherent experience.
+
+It should not initially position itself as a bank, payment processor, investment broker or full accounting ERP.
+Product promise
+- Know where your money goes.
+- Understand what you can safely spend.
+- Stay ahead of upcoming financial obligations.
+- Track progress towards financial goals.
+- Understand financial performance through meaningful reports.
+- Make informed decisions using transparent calculations.
+Product differentiation
+PACE should compete on:
+1. Clarity: financial information presented in an understandable way.
+2. Control: budgets, goals, recurring obligations and cash flow connected together.
+3. Intelligence: useful insights based on actual data, with transparent explanations.
+4. Flexibility: personal and business workflows supported by shared foundations.
+5. Experience: premium visual design, excellent mobile usability and thoughtful interactions.
+2. Product structure
+PACE should have two experiences under one platform.
+PACE Personal
+For individuals and households.
+
+Core capabilities:
+- Personal financial overview.
+- Bank, cash and card account tracking.
+- Income and expense management.
+- Transactions and transfers.
+- Monthly and category budgets.
+- Subscription and recurring bill tracking.
+- Savings goals.
+- Cash-flow forecasting.
+- Financial calendar.
+- Spending analytics.
+- Monthly reports.
+- Personal financial insights.
+PACE Business
+For freelancers, founders and small businesses.
+
+Core capabilities:
+- Business financial overview.
+- Business accounts and cash balances.
+- Income and expense tracking.
+- Expense categorisation.
+- Business budgets.
+- Vendor and customer records.
+- Recurring business expenses.
+- Bills payable and receivable tracking.
+- Invoice management.
+- Cash-flow forecasting.
+- Expense approval workflows.
+- Team member management.
+- Financial reports.
+- Audit history.
+Business capabilities must be released in stages. PACE should not claim to replace professional accounting, tax or enterprise resource planning systems until those capabilities are genuinely implemented and validated.
+3. User types and permissions
+Design the platform around account ownership and workspaces.
+Personal workspace
+- Owner.
+- Optional household member.
+- Optional read-only collaborator.
+Business workspace
+- Business owner.
+- Administrator.
+- Finance manager.
+- Accountant.
+- Employee.
+- Read-only viewer.
+Permissions must be enforced by the backend, not merely by hiding interface controls.
+
+A user belonging to one business must never be able to access another business's financial records.
+4. Product navigation
+Desktop navigation
+Main
+- Overview
+- Transactions
+- Accounts
+- Budgets
+- Subscriptions
+- Bills
+- Savings Goals
+- Calendar
+- Analytics
+- Reports
+Business-only modules
+- Invoices
+- Customers
+- Vendors
+- Expenses & Approvals
+- Team
+- Business Settings
+Persistent top bar
+- Global search.
+- Quick Add.
+- Notifications.
+- Workspace switcher.
+- Language.
+- Appearance.
+- Display accessibility.
+- Help.
+- User profile.
+Mobile navigation
+Use a carefully designed bottom navigation with the most important destinations and a More section for secondary modules.
+
+Do not bury essential preferences. Provide a quick-access settings panel for:
+- Theme.
+- Language.
+- Font size.
+- Accessibility.
+- Import/export.
+- Notifications.
+The mobile interface must be designed independently rather than merely shrinking the desktop sidebar.
+5. Core modules and functional requirements
+Overview
+Show:
+- Income.
+- Expenses.
+- Net cash flow.
+- Available balances.
+- Budget utilisation.
+- Safe-to-Spend.
+- Forecast.
+- Savings rate.
+- Upcoming obligations.
+- Subscription commitments.
+- Financial goals.
+- Financial insights.
+Every KPI must have a clear definition, date range and drill-down into the underlying records.
+Transactions
+- Create, view, edit and delete.
+- Search and filters.
+- Categories and subcategories.
+- Account assignment.
+- Income, expense and transfer types.
+- Recurring transaction rules.
+- Attachments and notes.
+- Bulk actions.
+- Import and export.
+- Duplicate detection.
+- Transaction history.
+Accounts
+- Cash accounts.
+- Bank accounts.
+- Credit cards.
+- Other tracked accounts.
+- Opening balances.
+- Current balances.
+- Transfers between accounts.
+- Account reconciliation.
+- Account-specific transaction history.
+Do not represent a transfer as income or expense. Avoid double-counting transfers in spending analytics.
+Budgets
+- Overall budgets.
+- Category budgets.
+- Monthly and custom periods.
+- Carry-over.
+- Actual versus planned spending.
+- Threshold notifications.
+- Historical budget recalculation.
+- Budget variance analysis.
+Subscriptions and recurring obligations
+- Monthly, yearly and custom billing periods.
+- Renewal date and reminders.
+- Active, paused and cancelled states.
+- Payment tracking.
+- Monthly equivalent cost.
+- Renewal calendar.
+- Duplicate payment prevention.
+- Historical payment records.
+Bills
+- Upcoming and overdue bills.
+- Due dates.
+- Payment status.
+- Recurring bills.
+- Reminder preferences.
+- Linked transactions.
+- Payment history.
+Savings Goals
+- Custom goal names and descriptions.
+- Target amounts.
+- Target dates.
+- Monthly contribution commitments.
+- Actual contribution history.
+- Progress tracking.
+- Estimated completion date.
+- On-track and behind-schedule indicators.
+- Multiple simultaneous goals.
+Goal contributions must be accounted for without counting the same money twice as an expense.
+Analytics
+- Income versus expense.
+- Cash-flow trends.
+- Category spending.
+- Budget versus actual.
+- Savings rate.
+- Subscription analysis.
+- Monthly comparisons.
+- Year-over-year comparisons.
+- Top spending categories.
+- Financial trends.
+- Unusual spending indicators.
+- Forecast and projections.
+Charts must support date ranges, tooltips, legends, comparison periods, accessible descriptions and export.
+Calendar
+Display:
+- Transactions.
+- Subscription renewals.
+- Bills.
+- Income events.
+- Goal contribution milestones.
+- Business payment deadlines.
+Reports
+- Monthly financial summary.
+- Annual financial summary.
+- Income and expense report.
+- Budget performance report.
+- Subscription report.
+- Savings goals report.
+- Business expense report.
+- PDF, CSV and JSON exports where appropriate.
+PDF reports must use real underlying data and include the reporting period, currency, generation date and explanatory summaries.
+Notifications
+- Budget threshold reached.
+- Upcoming subscription renewal.
+- Upcoming bill.
+- Overdue payment.
+- Goal contribution reminder.
+- Unusual spending.
+- Import/export result.
+- Account security events.
+Users must be able to configure notification preferences.
+Global search
+Search across:
+- Transactions.
+- Accounts.
+- Categories.
+- Subscriptions.
+- Bills.
+- Goals.
+- Reports.
+- Business records.
+6. Brand and design direction
+PACE must have a distinctive, recognisable identity.
+Brand identity
+Create:
+- Primary logo.
+- Compact symbol.
+- Wordmark.
+- App icon.
+- Favicon.
+- Light and dark logo variants.
+- Brand colour palette.
+- Typography system.
+- Icon system.
+- Illustration direction.
+The logo concept should communicate movement, financial momentum, confidence and clarity. It must remain recognisable at small sizes.
+
+Do not use an unmodified generic letter icon as the final brand identity.
+Visual direction
+Use a premium fintech aesthetic.
+
+Suggested palette:
+- Deep graphite.
+- Forest green.
+- Electric mint.
+- Warm neutral surfaces.
+- Clear semantic colours for success, warning and danger.
+Create complete light and dark themes.
+
+Avoid:
+- Generic admin dashboard layouts.
+- Excessive rounded cards.
+- Random gradients.
+- Unnecessary decorative charts.
+- Inconsistent spacing.
+- Overly large empty sections.
+- Repetitive cards containing the same information.
+Design system
+Define reusable tokens and components for:
+- Typography.
+- Spacing.
+- Colours.
+- Borders.
+- Shadows.
+- Radius.
+- Buttons.
+- Inputs.
+- Dropdowns.
+- Modals.
+- Tables.
+- Cards.
+- Charts.
+- Navigation.
+- Notifications.
+- Empty states.
+- Loading states.
+- Error states.
+Support English, Hindi and Gujarati initially, with architecture for additional languages. User-entered names and notes must never be automatically translated.
+
+Support Light, Dark and System appearance, and Small, Default, Large and Extra Large display sizes.
+
+Accessibility requirements:
+- Keyboard navigation.
+- Visible focus indicators.
+- Screen-reader labels.
+- Adequate contrast.
+- Reduced-motion support.
+- Responsive layouts.
+- Accessible charts and tables.
+7. Public website and account experience
+PACE must have a real public landing page separate from the authenticated application.
+Landing page
+- Header and navigation.
+- Logo and brand identity.
+- Strong hero statement.
+- Product preview.
+- Personal and business use cases.
+- Features and benefits.
+- Product screenshots.
+- How it works.
+- Security and privacy information.
+- Pricing.
+- Frequently asked questions.
+- Contact and support.
+- Footer with legal links.
+Authentication
+- Sign up.
+- Sign in.
+- Email verification.
+- Password reset.
+- Session management.
+- Optional Google sign-in.
+- Sign out.
+- Account deletion.
+- Secure account recovery.
+Authentication must be connected to a real identity provider before it is represented as functional.
+Onboarding
+1. Create an account.
+2. Choose personal or business workspace.
+3. Select country, currency and time zone.
+4. Configure initial preferences.
+5. Create or connect an account.
+6. Set up budgets or business categories.
+7. Optionally add subscriptions and financial goals.
+8. Show a guided product tour.
+Allow demo mode without pretending demo data is a real connected bank account.
+8. Production architecture
+Frontend
+Preserve the existing React, TypeScript and Vite foundation for the immediate rebuild.
+
+Use:
+- React.
+- TypeScript.
+- Vite.
+- Reusable component system.
+- Central design tokens.
+- Central routing.
+- Central state management.
+- Form validation.
+- Charting library.
+- Accessible interaction patterns.
+Do not rewrite the working finance engine without evidence that a rewrite is necessary.
+Backend
+For a first production architecture, evaluate:
+- Supabase PostgreSQL.
+- Supabase Auth.
+- Row-level security.
+- Supabase Storage.
+- Server-side functions for sensitive operations.
+- Background jobs for reminders and scheduled reports.
+Keep sensitive financial operations and authorization checks on the server.
+Data model
+Core entities:
+- users
+- profiles
+- workspaces
+- workspace_members
+- roles
+- accounts
+- transactions
+- transaction_categories
+- budgets
+- budget_periods
+- subscriptions
+- recurring_rules
+- bills
+- savings_goals
+- goal_contributions
+- invoices
+- customers
+- vendors
+- attachments
+- notifications
+- audit_events
+- import_jobs
+- report_jobs
+Use workspace ownership and tenant identifiers consistently.
+
+Use integer minor currency units for monetary arithmetic, with explicit currency codes and currency-specific precision.
+
+For accounting-style financial records, use a properly designed ledger model and immutable or auditable posting history. Do not silently rewrite historical financial records.
+Security
+- Server-side authorization.
+- Tenant isolation.
+- Row-level security.
+- Secure authentication.
+- Input validation.
+- Rate limiting.
+- Audit logging.
+- Secure file uploads.
+- Backup and restoration.
+- Data export.
+- Account deletion.
+- Error monitoring.
+- Security testing.
+Do not store passwords, authentication secrets or bank credentials in browser storage.
+
+Do not claim that the product is compliant with a law or financial security standard without an actual compliance assessment.
+9. Financial correctness
+Preserve and independently test the existing financial logic:
+- Integer-paise arithmetic.
+- India-local date handling.
+- Simulated date support for demo mode.
+- Dynamic budget carry-over.
+- Historical recalculation.
+- Safe-to-Spend.
+- Month-end forecast.
+- Subscription renewals.
+- Idempotent payment recording.
+- CSV validation.
+- Duplicate prevention.
+- Persistent demo data.
+Extend the engine carefully for:
+- Multiple accounts.
+- Account transfers.
+- Credit-card balances.
+- Multiple currencies.
+- Recurring income.
+- Business expenses.
+- Reconciliation.
+- Savings contributions.
+- Invoice and bill status.
+Every calculation must have a documented definition and independent test cases.
+
+Do not use an AI-generated answer as the source of truth for balances or financial calculations. AI may explain validated data, but deterministic financial logic must calculate it.
+10. Observability and operational readiness
+Implement:
+- Structured application logs.
+- Error monitoring.
+- Performance monitoring.
+- Audit events.
+- Failed import tracking.
+- Background-job status.
+- Deployment health checks.
+- Database backup monitoring.
+- Incident response procedures.
+Logs must never expose passwords, authentication tokens, private financial details or unnecessary personal information.
+
+Provide a clear user-facing error state and a traceable internal error identifier where appropriate.
+11. Roadmap
+Phase 0 — Repository audit and repair
+- Inspect all files and dependencies.
+- Understand the existing finance engine.
+- Identify working and incomplete features.
+- Fix Vercel dependency conflict.
+- Confirm lockfile and Node compatibility.
+- Run tests and production build.
+- Preserve AI Studio-specific configuration.
+Phase 1 — Hackathon product upgrade
+- New PACE brand identity.
+- Public landing page.
+- Professional responsive application shell.
+- Better overview.
+- Improved charts and analytics.
+- Savings Goals.
+- PDF reports.
+- Improved search and notifications.
+- Improved mobile experience.
+- Preserve existing transaction, budget, subscription, carry-over, CSV and localisation functionality.
+Phase 2 — Real multi-user platform
+- Authentication.
+- User profiles.
+- Workspace creation.
+- Database persistence.
+- Multi-device synchronisation.
+- Server-side validation.
+- Tenant isolation.
+- Account permissions.
+- Audit events.
+- Secure backups.
+Phase 3 — Business finance
+- Business workspace.
+- Team management.
+- Expense workflows.
+- Vendors and customers.
+- Invoices.
+- Bills payable and receivable.
+- Business cash-flow reporting.
+- Approval workflows.
+- Accountant access.
+Phase 4 — Advanced capabilities
+- Bank integrations where available and authorised.
+- Automated transaction categorisation.
+- Financial anomaly detection.
+- Advanced forecasting.
+- Recurring financial automation.
+- Additional languages and currencies.
+- Third-party integrations.
+12. Definition of done
+A feature is not complete merely because a screen exists.
+
+Every feature must have:
+1. A clear user problem.
+2. A complete interaction flow.
+3. Correct data handling.
+4. Validation.
+5. Loading, empty and error states.
+6. Responsive design.
+7. Accessibility.
+8. Automated tests where applicable.
+9. Persistence.
+10. Documentation.
+The product must be tested as a real user would use it, not just as a collection of isolated components.
+13. Product positioning and release discipline
+Initially position PACE as a financial management and planning platform.
+
+Do not advertise:
+- Bank-grade security without evidence.
+- Automatic bank connectivity without integration.
+- Real payment execution without payment infrastructure.
+- Tax compliance without qualified validation.
+- Full accounting capabilities without accounting-grade controls.
+Release capabilities only when they are implemented, tested and supported.
+
+PACE's objective is not to have the most features. It is to make financial management clearer, more trustworthy and more useful.
+3. Implementation architecture: what stays, what changes
+I would not throw away the current application. It has useful foundations. The rebuild should be an evolution with a clear separation between the current demo and future production services.
+Existing application — preserve
+Transactions
+Budgets & carry-over
+Subscriptions
+Forecast engine
+CSV import/export
+English / Hindi / Gujarati
+Theme & font preferences
+Demo mode
+Rebuild or substantially improve
+Brand & logo
+Public landing page
+Authentication experience
+Application shell
+Overview dashboard
+Analytics & reports
+Savings goals
+Search & notifications
+Accounts & transfers
+Mobile interactions
+Production additions
+PostgreSQL persistence
+Secure authentication
+Multi-tenant workspaces
+Role permissions
+Audit history
+Backups & recovery
+Server-side validation
+Monitoring
+Recommended technical separation
+Layer	Hackathon/demo	Production
+Frontend	Existing React + Vite	React + Vite can remain
+Finance calculations	Existing pure TypeScript engine	Shared, tested domain logic
+Persistence	Versioned localStorage	PostgreSQL
+Identity	Demo mode / no real auth claim	Real authentication
+Authorization	Local demo only	Server-side workspace permissions
+Reports	Client-side PDF generation	Server/client report pipeline
+Reminders	In-app simulated/demo events	Scheduled background jobs
+Monitoring	Browser error handling	Error and performance monitoring
+One important architecture decision: do not make localStorage and the future database two competing sources of truth. Introduce a repository/data-access boundary so the current local implementation can later be replaced by a server-backed implementation without rewriting every screen.
+
+For the business product, use a workspace model. Personal and business workspaces can share users and financial infrastructure while keeping their data isolated.
+4. The design direction I would approve
+Brand concept: PACE
+13
+Identity: confident, modern, precise and forward-looking.
+
+Logo direction: an original abstract forward-motion mark paired with a custom PACE wordmark. The mark must work as an app icon, favicon and monochrome symbol.
+
+Typography: a highly legible modern sans-serif, with proper Devanagari and Gujarati font support.
+
+Visual hierarchy: large financial figures, restrained surfaces, strong section headings, sophisticated charts and clear action buttons.
+The landing page should look like a real SaaS website. The authenticated application should feel like a premium financial workspace. They should share a brand, but not look like the same screen.
+Proposed landing page structure
+1. Navigation and sign-in.
+2. Hero: “Take control of your financial momentum.”
+3. Interactive product preview.
+4. Personal and business product paths.
+5. Core capabilities.
+6. How PACE works.
+7. Security and privacy explanation.
+8. Pricing plans.
+9. FAQs.
+10. Contact and legal footer.
+Proposed dashboard structure
+1. Top-level workspace and date selector.
+2. Financial health / cash-flow summary.
+3. Income, expenses, net cash flow and available balance.
+4. Interactive cash-flow chart.
+5. Budget performance and Safe-to-Spend.
+6. Upcoming financial commitments.
+7. Savings goals.
+8. Financial insights.
+9. Recent transactions.
+Avoid putting every metric on the first screen. Let users drill down into dedicated analytics and reporting pages.
+5. The implementation sequence
+Given your hackathon deadline of 27 December 2026 at 11:59 PM IST, there is a practical constraint: we cannot responsibly build a complete commercial fintech platform, with production authentication, multi-tenant security, business accounting and compliance, overnight.
+
+So I recommend two parallel definitions of success:
+Before hackathon submission
+Release A — Standout PACE demo
+- Repair the build.
+- Preserve all existing financial functionality.
+- Deliver the redesigned brand and application shell.
+- Create a compelling landing page.
+- Improve the dashboard and charts.
+- Implement Savings Goals and PDF reports.
+- Add a clear personal/business product direction.
+- Test every key user journey.
+- Deploy and verify the live application.
+  After submission
+  Release B — Production foundation
+- Authentication and account recovery.
+- Workspace and membership model.
+- PostgreSQL persistence.
+- Server-side authorization and tenant isolation.
+- Audit history.
+- Backup and restoration.
+- Business workflows.
+- Operational monitoring and security testing.
+This is not lowering the ambition. It's sequencing it so we don't break working features or ship fake functionality.
+6. The Vercel repair instruction
+The immediate build fix is clear from the repository's package.json and your Vercel error.
+
+Use this instruction in AI Studio Build mode:
+Inspect the actual current workspace and fix the Vercel dependency installation failure.
+
+The deployment error reports:
+- Vite resolves to 8.4.6.
+- The project directly declares esbuild ^0.25.0.
+- Vite 8.4.6 requires esbuild ^0.27.0 or ^0.28.0.
+Tasks:
+1. Inspect package.json, package-lock.json and every direct esbuild import.
+2. If the application does not directly use esbuild, remove the unnecessary direct esbuild dependency.
+3. If it does directly use esbuild, align it with a version compatible with the installed Vite release.
+4. Check Vite, @vitejs/plugin-react, Tailwind Vite integration, TypeScript and Node engine compatibility as a complete dependency set.
+5. Regenerate package-lock.json using a clean, compatible dependency installation.
+6. Preserve the existing Vite configuration, especially AI Studio-specific HMR, asset-copying and alias behaviour, unless a demonstrated issue requires a change.
+7. Do not use --force or --legacy-peer-deps to conceal dependency conflicts.
+8. Run the complete test suite, TypeScript check and production build.
+9. Inspect the generated dist output and confirm the app can be served.
+10. Commit or sync the actual changed files through the authorised GitHub integration.
+Do not output replacement code without applying it to the actual workspace.
+
+Report the exact changed dependencies, lockfile changes, commands executed and real results. Do not claim success for commands that were not executed.
+7. The larger rebuild instruction
+The next prompt should be an audit-first implementation instruction, not a blind rewrite. I would give AI Studio the product strategy above and require it to:
+- Inspect the actual repository and every existing screen.
+- Record which functionality works, is incomplete or is missing.
+- Identify the current design system and navigation problems.
+- Fix the Vercel dependency issue first.
+- Create a new brand and proper landing experience.
+- Redesign the authenticated application.
+- Add the new features without regressing the existing finance engine.
+- Test each flow and verify the deployed build.
+It should not generate another architecture-only response and stop. It should change the workspace files.
+8. Three decisions that matter before the production architecture is locked
+I have a recommended default for each, but these decisions materially affect the product.
+1. How should users sign in?
+Email/password + Google sign-in
+Google sign-in first, email authentication too
+Email + Google + enterprise SSO later
+2. How ambitious should the first business edition be?
+Freelancers and small businesses first
+Small and medium-sized businesses, including teams
+Enterprise-oriented finance management
+3. What is the intended commercial model?
+Freemium + paid personal and business plans
+Paid subscription from the start
+Free initially, monetisation later
+Confirm strategic decisions
+My recommendations: email/password plus Google sign-in, freelancers and small businesses first, and freemium with paid plans.
+
+That gives PACE a realistic entry market without limiting its long-term ambition.
+
+And one final non-negotiable: PACE must earn trust through correct financial data, transparent calculations and secure handling of user information. A beautiful interface gets people interested. Reliability is what makes them stay.

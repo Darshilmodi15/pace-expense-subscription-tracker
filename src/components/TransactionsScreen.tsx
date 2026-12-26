@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Download,
   Upload,
@@ -7,6 +7,7 @@ import {
   Pencil,
   Trash2,
   X,
+  ArrowLeftRight,
 } from 'lucide-react';
 import {
   EXPENSE_CATEGORIES,
@@ -25,6 +26,10 @@ export const TransactionsScreen: React.FC = () => {
   const {
     state,
     today,
+    workspaceMode,
+    scopedTransactions,
+    transactionCategoryPreset,
+    navigateToTransactionsFiltered,
     openQuickAdd,
     deleteTransaction,
     openCsvModal,
@@ -35,11 +40,26 @@ export const TransactionsScreen: React.FC = () => {
   const lang = state.preferences.language;
 
   const [search, setSearch] = useState('');
-  const [typeFilter, setTypeFilter] = useState<'all' | 'expense' | 'income'>('all');
+  const [typeFilter, setTypeFilter] = useState<'all' | 'expense' | 'income' | 'transfer'>('all');
   const [categoryFilter, setCategoryFilter] = useState<'all' | TransactionCategory>('all');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
   const [sortMode, setSortMode] = useState<SortMode>('date-desc');
+
+  useEffect(() => {
+    if (transactionCategoryPreset) {
+      setCategoryFilter(transactionCategoryPreset);
+      setTypeFilter('expense');
+    }
+  }, [transactionCategoryPreset]);
+
+  const accountNameById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const acc of state.accounts) {
+      map.set(acc.id, acc.name);
+    }
+    return map;
+  }, [state.accounts]);
 
   const hasActiveFilters =
     search.trim() !== '' ||
@@ -50,7 +70,7 @@ export const TransactionsScreen: React.FC = () => {
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return state.transactions
+    return scopedTransactions
       .filter((tx) => {
         if (typeFilter !== 'all' && tx.type !== typeFilter) return false;
         if (categoryFilter !== 'all' && tx.category !== categoryFilter) return false;
@@ -58,10 +78,12 @@ export const TransactionsScreen: React.FC = () => {
         if (dateTo && tx.date > dateTo) return false;
         if (q) {
           const catLabel = translateCategory(lang, tx.category).toLowerCase();
+          const accLabel = (tx.accountId ? accountNameById.get(tx.accountId) : '')?.toLowerCase() ?? '';
           const match =
             tx.note.toLowerCase().includes(q) ||
             tx.category.toLowerCase().includes(q) ||
-            catLabel.includes(q);
+            catLabel.includes(q) ||
+            accLabel.includes(q);
           if (!match) return false;
         }
         return true;
@@ -79,12 +101,13 @@ export const TransactionsScreen: React.FC = () => {
             return b.date.localeCompare(a.date);
         }
       });
-  }, [state.transactions, search, typeFilter, categoryFilter, dateFrom, dateTo, sortMode, lang]);
+  }, [scopedTransactions, search, typeFilter, categoryFilter, dateFrom, dateTo, sortMode, lang, accountNameById]);
 
   const totals = useMemo(() => {
     let income = 0;
     let expense = 0;
     for (const tx of filtered) {
+      if (tx.type === 'transfer') continue;
       if (tx.type === 'income') income += tx.amountPaise;
       else expense += tx.amountPaise;
     }
@@ -92,8 +115,8 @@ export const TransactionsScreen: React.FC = () => {
   }, [filtered]);
 
   const handleExportCsv = () => {
-    const csv = exportTransactionsToCsv(state.transactions);
-    downloadTextFile(`pace-transactions-${today}.csv`, csv, 'text/csv;charset=utf-8');
+    const csv = exportTransactionsToCsv(scopedTransactions);
+    downloadTextFile(`pace-${workspaceMode}-transactions-${today}.csv`, csv, 'text/csv;charset=utf-8');
     pushToast({ message: t('csvExportSuccess'), tone: 'success' });
   };
 
@@ -103,6 +126,9 @@ export const TransactionsScreen: React.FC = () => {
     setCategoryFilter('all');
     setDateFrom('');
     setDateTo('');
+    if (transactionCategoryPreset) {
+      navigateToTransactionsFiltered(null);
+    }
   };
 
   return (
@@ -176,12 +202,13 @@ export const TransactionsScreen: React.FC = () => {
             <select
               id="tx-filter-type"
               value={typeFilter}
-              onChange={(e) => setTypeFilter(e.target.value as 'all' | 'expense' | 'income')}
+              onChange={(e) => setTypeFilter(e.target.value as 'all' | 'expense' | 'income' | 'transfer')}
               className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-[#F6F7F9] dark:bg-[#1C2028] border border-[#E4E7EC] dark:border-[#2C323E] text-sm"
             >
               <option value="all">{t('filterType')}: {t('all')}</option>
               <option value="expense">{t('expense')}</option>
               <option value="income">{t('income')}</option>
+              <option value="transfer">{t('transfer')}</option>
             </select>
           </div>
 
@@ -203,6 +230,7 @@ export const TransactionsScreen: React.FC = () => {
                 </option>
               ))}
               <option value="Income">{translateCategory(lang, 'Income')}</option>
+              <option value="Transfer">{translateCategory(lang, 'Transfer')}</option>
             </select>
           </div>
 
@@ -287,7 +315,7 @@ export const TransactionsScreen: React.FC = () => {
         {filtered.length === 0 ? (
           <div className="py-14 px-6 text-center">
             <p className="text-sm text-[#4B5563] dark:text-[#9AA3B2]">
-              {state.transactions.length === 0
+              {scopedTransactions.length === 0
                 ? t('noTransactionsYet')
                 : t('noMatchingTransactions')}
             </p>
@@ -318,14 +346,22 @@ export const TransactionsScreen: React.FC = () => {
           >
             {filtered.map((tx) => {
               const titleText = tx.note || translateCategory(lang, tx.category);
+              const fromAcc = tx.accountId ? accountNameById.get(tx.accountId) : undefined;
+              const toAcc = tx.transferToAccountId
+                ? accountNameById.get(tx.transferToAccountId)
+                : undefined;
+
               return (
                 <li
                   key={tx.id}
                   className="px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 hover:bg-[#F6F7F9]/70 dark:hover:bg-[#1A1E26]/60 transition-colors"
                 >
                   <div className="min-w-0 flex-1">
-                    <div className="text-sm font-medium text-[#10141B] dark:text-[#F3F5F8] truncate">
-                      {titleText}
+                    <div className="text-sm font-medium text-[#10141B] dark:text-[#F3F5F8] truncate inline-flex items-center gap-1.5">
+                      {tx.type === 'transfer' && (
+                        <ArrowLeftRight className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" aria-hidden="true" />
+                      )}
+                      <span className="truncate">{titleText}</span>
                     </div>
                     <div className="mt-0.5 text-xs text-[#6B7280] dark:text-[#848E9F] flex flex-wrap items-center gap-1.5">
                       <span className="font-mono tabular-nums">
@@ -333,6 +369,19 @@ export const TransactionsScreen: React.FC = () => {
                       </span>
                       <span aria-hidden="true">·</span>
                       <span>{translateCategory(lang, tx.category)}</span>
+                      {tx.type === 'transfer' && fromAcc && toAcc ? (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span>
+                            {fromAcc} → {toAcc}
+                          </span>
+                        </>
+                      ) : fromAcc ? (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span>{fromAcc}</span>
+                        </>
+                      ) : null}
                       {tx.recurring && (
                         <>
                           <span aria-hidden="true">·</span>
@@ -355,10 +404,12 @@ export const TransactionsScreen: React.FC = () => {
                       className={`font-mono text-sm sm:text-base font-semibold tabular-nums whitespace-nowrap ${
                         tx.type === 'income'
                           ? 'text-[#0A875D] dark:text-[#2EE6A6]'
-                          : 'text-[#10141B] dark:text-[#F3F5F8]'
+                          : tx.type === 'transfer'
+                            ? 'text-sky-600 dark:text-sky-400'
+                            : 'text-[#10141B] dark:text-[#F3F5F8]'
                       }`}
                     >
-                      {tx.type === 'income' ? '+' : '-'}
+                      {tx.type === 'income' ? '+' : tx.type === 'transfer' ? '⇄ ' : '-'}
                       {formatINR(tx.amountPaise, { lang })}
                     </span>
 
