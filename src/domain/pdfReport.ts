@@ -58,8 +58,8 @@ export function buildFinancialReportModel(
   const activeBudgets = workspace === 'personal' ? state.budgets : state.business.budgets;
   const activeSubs = workspace === 'personal' ? state.subscriptions : [];
 
-  const analytics = calculateAnalytics(scopedTxs, today, 6);
-  const budgetsSummary = evaluateAllBudgets(scopedTxs, activeBudgets, monthKey);
+  const analytics = calculateAnalytics(scopedTxs, today, 6, today);
+  const budgetsSummary = evaluateAllBudgets(scopedTxs, activeBudgets, monthKey, today);
   const forecast = calculateMonthEndForecast(scopedTxs, activeSubs, activeBudgets, today);
   const accountsSummary = calculateAccountBalances(state.accounts, scopedTxs, workspace);
   const goalsSummary =
@@ -134,7 +134,8 @@ function pdfMoney(paise: number): string {
 }
 
 /**
- * Generates and downloads a real branded PDF financial report using jsPDF.
+ * Generates and downloads a real branded PDF financial report using jsPDF
+ * with automatic page-overflow guards.
  */
 export function downloadFinancialPdfReport(
   state: PaceState,
@@ -144,24 +145,32 @@ export function downloadFinancialPdfReport(
   const model = buildFinancialReportModel(state, today, workspace);
   const doc = new jsPDF({ unit: 'pt', format: 'a4' });
   const pageWidth = doc.internal.pageSize.getWidth();
+  const pageHeight = doc.internal.pageSize.getHeight();
   const margin = 44;
   let y = 48;
 
-  // Header band
-  doc.setFillColor(13, 15, 18);
+  const ensureSpace = (needed: number) => {
+    if (y + needed > 760) {
+      doc.addPage();
+      y = 48;
+    }
+  };
+
+  // Sovereign Indigo Header Band
+  doc.setFillColor(9, 12, 20);
   doc.rect(0, 0, pageWidth, 88, 'F');
-  doc.setTextColor(46, 230, 166);
+  doc.setTextColor(99, 102, 241);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(20);
   doc.text('PACE', margin, 40);
 
-  doc.setTextColor(243, 245, 248);
+  doc.setTextColor(248, 250, 252);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(11);
   doc.text(model.workspaceTitle, margin, 60);
 
   doc.setFontSize(9.5);
-  doc.setTextColor(180, 190, 205);
+  doc.setTextColor(148, 163, 184);
   doc.text(
     `Period: ${model.periodLabel}   |   Currency: ${model.currency}   |   Generated: ${model.generatedDate}`,
     pageWidth - margin,
@@ -172,7 +181,7 @@ export function downloadFinancialPdfReport(
   y = 114;
 
   // Executive KPI Summary
-  doc.setTextColor(16, 20, 27);
+  doc.setTextColor(15, 23, 42);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(13);
   doc.text('Executive Summary', margin, y);
@@ -196,34 +205,35 @@ export function downloadFinancialPdfReport(
     const row = Math.floor(idx / 3);
     const x = margin + col * (colW + 10);
     const boxY = y + row * 56;
-    doc.setFillColor(246, 247, 249);
-    doc.setDrawColor(220, 226, 234);
+    doc.setFillColor(248, 247, 244);
+    doc.setDrawColor(230, 228, 221);
     doc.roundedRect(x, boxY, colW, 46, 4, 4, 'FD');
 
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8.5);
-    doc.setTextColor(92, 102, 117);
+    doc.setTextColor(100, 116, 139);
     doc.text(label, x + 10, boxY + 16);
 
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(12);
-    doc.setTextColor(16, 20, 27);
+    doc.setTextColor(15, 23, 42);
     doc.text(value, x + 10, boxY + 34);
   });
 
   y += 126;
 
   // Budget Performance Table
+  ensureSpace(60);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(13);
-  doc.setTextColor(16, 20, 27);
+  doc.setTextColor(15, 23, 42);
   doc.text('Budget vs Actual Performance', margin, y);
   y += 16;
 
-  doc.setFillColor(235, 240, 246);
+  doc.setFillColor(238, 242, 255);
   doc.rect(margin, y, pageWidth - margin * 2, 22, 'F');
   doc.setFontSize(9);
-  doc.setTextColor(55, 65, 81);
+  doc.setTextColor(55, 48, 163);
   doc.text('Category', margin + 8, y + 14);
   doc.text('Available Budget', margin + 170, y + 14);
   doc.text('Actual Spent', margin + 310, y + 14);
@@ -232,7 +242,8 @@ export function downloadFinancialPdfReport(
 
   doc.setFont('helvetica', 'normal');
   for (const row of model.budgetRows) {
-    doc.setTextColor(16, 20, 27);
+    ensureSpace(22);
+    doc.setTextColor(15, 23, 42);
     doc.text(row.category, margin + 8, y);
     doc.text(
       row.availablePaise !== null ? pdfMoney(row.availablePaise) : 'No budget',
@@ -241,7 +252,7 @@ export function downloadFinancialPdfReport(
     );
     doc.text(pdfMoney(row.spentPaise), margin + 310, y);
     doc.text(row.status.toUpperCase(), margin + 435, y);
-    doc.setDrawColor(232, 236, 242);
+    doc.setDrawColor(230, 228, 221);
     doc.line(margin, y + 6, pageWidth - margin, y + 6);
     y += 20;
   }
@@ -250,15 +261,16 @@ export function downloadFinancialPdfReport(
 
   // Workspace-specific section
   if (model.workspace === 'personal') {
+    ensureSpace(56);
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(13);
-    doc.setTextColor(16, 20, 27);
+    doc.setTextColor(15, 23, 42);
     doc.text('Subscriptions & Savings Goals', margin, y);
     y += 18;
 
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(10);
-    doc.setTextColor(45, 55, 72);
+    doc.setTextColor(71, 85, 105);
     doc.text(
       `Active Subscription Monthly Burn: ${pdfMoney(model.monthlyBurnPaise)}   |   Annualized Commitment: ${pdfMoney(model.yearlyCommitmentPaise)}`,
       margin,
@@ -268,6 +280,7 @@ export function downloadFinancialPdfReport(
 
     if (model.goalsRows.length > 0) {
       for (const g of model.goalsRows) {
+        ensureSpace(20);
         doc.text(
           `• ${g.name}: ${pdfMoney(g.savedPaise)} of ${pdfMoney(g.targetPaise)} (${g.percent}% funded)`,
           margin + 6,
@@ -277,21 +290,23 @@ export function downloadFinancialPdfReport(
       }
     }
   } else if (model.businessMetrics) {
+    ensureSpace(64);
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(13);
-    doc.setTextColor(16, 20, 27);
+    doc.setTextColor(15, 23, 42);
     doc.text('Business Receivables, Payables & Governance', margin, y);
     y += 18;
 
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(10);
-    doc.setTextColor(45, 55, 72);
+    doc.setTextColor(71, 85, 105);
     doc.text(
       `Open Receivables: ${pdfMoney(model.businessMetrics.openReceivablesPaise)}   |   Open Payables: ${pdfMoney(model.businessMetrics.openPayablesPaise)}`,
       margin,
       y
     );
     y += 18;
+    ensureSpace(24);
     doc.text(
       `Pending Expense Approvals: ${model.businessMetrics.pendingApprovalsCount}   |   Overdue Invoices: ${model.businessMetrics.overdueInvoicesCount}`,
       margin,
@@ -300,15 +315,19 @@ export function downloadFinancialPdfReport(
     y += 20;
   }
 
-  // Footer disclaimer
-  const footerY = doc.internal.pageSize.getHeight() - 32;
-  doc.setFontSize(8);
-  doc.setTextColor(120, 130, 145);
-  doc.text(
-    'Generated by PACE Financial Platform (Local Demo Mode). Figures derived strictly from active workspace records.',
-    margin,
-    footerY
-  );
+  // Footer disclaimer on every page
+  const totalPages = doc.getNumberOfPages();
+  for (let p = 1; p <= totalPages; p += 1) {
+    doc.setPage(p);
+    const footerY = pageHeight - 28;
+    doc.setFontSize(8);
+    doc.setTextColor(100, 116, 139);
+    doc.text(
+      `Generated by PACE Financial Platform (Local Mode) — Page ${p} of ${totalPages}`,
+      margin,
+      footerY
+    );
+  }
 
   const filename = `pace-${workspace}-report-${model.monthKey}.pdf`;
   doc.save(filename);

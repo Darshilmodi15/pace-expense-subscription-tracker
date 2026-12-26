@@ -10,7 +10,7 @@ export const ToastContainer: React.FC = () => {
   return (
     <div
       aria-live="polite"
-      className="fixed bottom-20 lg:bottom-6 right-4 lg:right-6 z-50 flex flex-col gap-2 max-w-sm w-[calc(100vw-2rem)]"
+      className="fixed bottom-20 lg:bottom-20 right-4 lg:right-6 z-50 flex flex-col gap-2 max-w-sm w-[calc(100vw-2rem)]"
     >
       {toasts.map((toast) => {
         const Icon =
@@ -22,18 +22,18 @@ export const ToastContainer: React.FC = () => {
 
         const iconColor =
           toast.tone === 'success'
-            ? 'text-[#0A875D] dark:text-[#2EE6A6]'
+            ? 'text-[#047857] dark:text-[#34D399]'
             : toast.tone === 'warning'
-              ? 'text-amber-600 dark:text-amber-400'
+              ? 'text-[#B45309] dark:text-[#FBBF24]'
               : toast.tone === 'error'
-                ? 'text-rose-600 dark:text-rose-400'
-                : 'text-slate-500 dark:text-slate-400';
+                ? 'text-[#BE123C] dark:text-[#FB7185]'
+                : 'text-[#4338CA] dark:text-[#818CF8]';
 
         return (
           <div
             key={toast.id}
             role="status"
-            className="flex items-center gap-3 px-4 py-3 rounded-xl bg-white dark:bg-[#1A1E26] border border-[#E4E7EC] dark:border-[#2C323E] shadow-lg text-sm text-[#10141B] dark:text-[#F3F5F8]"
+            className="flex items-center gap-3 px-4 py-3 rounded-xl bg-white dark:bg-[#171F30] border border-[#E6E4DD] dark:border-[#232F46] shadow-lg text-sm text-[#0F172A] dark:text-[#F8FAFC]"
           >
             <Icon className={`w-4 h-4 shrink-0 ${iconColor}`} aria-hidden="true" />
             <span className="flex-1 leading-snug">{toast.message}</span>
@@ -44,7 +44,7 @@ export const ToastContainer: React.FC = () => {
                   toast.onAction?.();
                   dismissToast(toast.id);
                 }}
-                className="px-2.5 py-1.5 min-h-[36px] text-xs font-semibold rounded-lg text-[#062017] bg-[#2EE6A6] hover:bg-[#24D396] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                className="px-3 py-1.5 min-h-[36px] text-xs font-semibold rounded-lg text-white bg-[#4338CA] hover:bg-[#3730A3] dark:bg-[#6366F1] dark:hover:bg-[#818CF8] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 {toast.actionLabel}
               </button>
@@ -53,7 +53,7 @@ export const ToastContainer: React.FC = () => {
               type="button"
               onClick={() => dismissToast(toast.id)}
               aria-label={t('close')}
-              className="p-1.5 min-w-[32px] min-h-[32px] flex items-center justify-center rounded-lg text-[#6B7280] hover:text-[#10141B] dark:text-[#9AA3B2] dark:hover:text-[#F3F5F8] transition-colors cursor-pointer"
+              className="p-1.5 min-w-[32px] min-h-[32px] flex items-center justify-center rounded-lg text-[#64748B] hover:text-[#0F172A] dark:text-[#94A3B8] dark:hover:text-[#F8FAFC] transition-colors cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>

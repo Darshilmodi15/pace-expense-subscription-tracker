@@ -618,4 +618,233 @@ test('Entitlements, Workspace-Scoped Search, Notifications, PDF Report Model & v
   }
 });
 
+// ---------------------------------------------------------------------------
+// 8. V3.0 REGRESSION SUITES: SIGNED RUPEES, TIME-TRAVEL, CSV SAFETY & SMART TOOLS
+// ---------------------------------------------------------------------------
+
+import { formatSignedPaiseForInput, parseSignedRupeesInput } from '../money';
+import { buildScenarioDataset } from '../demo';
+import {
+  analyzeSubscriptionWaste,
+  autoCategorizeIndianMerchant,
+  calculateFinancialHealthScore,
+  computeNiceMaxTick,
+  detectPotentialSubscriptions,
+  generateRenewalsIcs,
+  parseNaturalLanguageTransaction,
+  simulatePurchaseAffordability,
+} from '../smartParser';
+
+test('Signed Rupee Inputs: parses negative credit card dues, commas, decimals, zero, and rejects invalid', () => {
+  assert.equal(parseSignedRupeesInput('-4200'), -420_000);
+  assert.equal(parseSignedRupeesInput('-18,500.50'), -1_850_050);
+  assert.equal(parseSignedRupeesInput('0'), 0);
+  assert.equal(parseSignedRupeesInput('-0'), 0);
+  assert.equal(parseSignedRupeesInput('1,25,000.25'), 12_500_025);
+  assert.equal(parseSignedRupeesInput(''), null);
+  assert.equal(parseSignedRupeesInput('-'), null);
+  assert.equal(parseSignedRupeesInput('--100'), null);
+  assert.equal(parseSignedRupeesInput('abc'), null);
+  assert.equal(parseSignedRupeesInput('12.345'), null);
+  assert.equal(formatSignedPaiseForInput(-420_000), '-4200');
+  assert.equal(formatSignedPaiseForInput(-1_850_050), '-18500.50');
+  assert.equal(formatSignedPaiseForInput(0), '0');
+});
+
+test('Date Time-Travel (asOfDate): filters future transactions within target month for budgets and analytics', () => {
+  const txs: Transaction[] = [
+    { id: 'tt1', date: '2026-06-05', type: 'expense', category: 'Food', amountPaise: rupeesToPaise(3_000), note: 'Early food', recurring: false },
+    { id: 'tt2', date: '2026-06-20', type: 'expense', category: 'Food', amountPaise: rupeesToPaise(7_000), note: 'Late food', recurring: false },
+    { id: 'tt3', date: '2026-06-02', type: 'income', category: 'Income', amountPaise: rupeesToPaise(50_000), note: 'Salary', recurring: true },
+  ];
+  const budgets: BudgetsConfig = { overallMonthlyPaise: rupeesToPaise(20_000), categories: { Food: rupeesToPaise(8_000) } };
+
+  // As of June 10, the June 20 expense MUST NOT be included
+  const earlyBudget = evaluateBudgetForMonth(txs, budgets.overallMonthlyPaise, '2026-06', undefined, '2026-06-10');
+  assert.equal(earlyBudget.spentPaise, rupeesToPaise(3_000));
+
+  const earlyAnalytics = calculateAnalytics(txs, '2026-06-10', 6, '2026-06-10');
+  assert.equal(earlyAnalytics.totalExpensePaise, rupeesToPaise(3_000));
+
+  // As of June 25, both expenses are included
+  const lateBudget = evaluateBudgetForMonth(txs, budgets.overallMonthlyPaise, '2026-06', undefined, '2026-06-25');
+  assert.equal(lateBudget.spentPaise, rupeesToPaise(10_000));
+});
+
+test('CSV v3.0: accepts flexible column order, transfer round-trip, and neutralizes formula injection', () => {
+  // Reordered columns + recurring + transfer row
+  const reorderedCsv = [
+    'amount,note,category,date,type,recurring',
+    '1250.50,Swiggy dinner,Food,2026-06-12,expense,no',
+    '15000,Card payment,Transfer,2026-06-13,transfer,no',
+    '45000,Client invoice,Income,2026-06-14,income,yes',
+  ].join('\n');
+
+  const imported = importTransactionsFromCsv(reorderedCsv, []);
+  assert.equal(imported.headerError, undefined);
+  assert.equal(imported.imported.length, 3);
+  assert.equal(imported.imported[0].amountPaise, 125_050);
+  assert.equal(imported.imported[1].type, 'transfer');
+  assert.equal(imported.imported[1].category, 'Transfer');
+  assert.equal(imported.imported[2].recurring, true);
+
+  // Formula-injection sanitization on export (=, +, -, @)
+  const dangerousTxs: Transaction[] = [
+    { id: 'f1', date: '2026-06-15', type: 'expense', category: 'Other', amountPaise: 50_000, note: '=HYPERLINK("http://evil")', recurring: false },
+    { id: 'f2', date: '2026-06-15', type: 'expense', category: 'Other', amountPaise: 20_000, note: '+SUM(A1:A2)', recurring: false },
+    { id: 'f3', date: '2026-06-15', type: 'expense', category: 'Other', amountPaise: 10_000, note: '@cmd', recurring: false },
+  ];
+  const safeCsv = exportTransactionsToCsv(dangerousTxs);
+  assert.ok(safeCsv.includes("'=HYPERLINK"), 'Leading = must be neutralized');
+  assert.ok(safeCsv.includes("'+SUM"), 'Leading + must be neutralized');
+  assert.ok(safeCsv.includes("'@cmd"), 'Leading @ must be neutralized');
+});
+
+test('Natural-Language Quick-Add & Indian Merchant Auto-Categorizer', () => {
+  assert.equal(autoCategorizeIndianMerchant('Swiggy Biryani dinner'), 'Food');
+  assert.equal(autoCategorizeIndianMerchant('Uber auto to Indiranagar'), 'Travel');
+  assert.equal(autoCategorizeIndianMerchant('BESCOM electricity bill'), 'Bills');
+  assert.equal(autoCategorizeIndianMerchant('Myntra shoes sale'), 'Shopping');
+  assert.equal(autoCategorizeIndianMerchant('Flat rent NoBroker'), 'Rent');
+
+  const p1 = parseNaturalLanguageTransaction('Swiggy 450 yesterday', '2026-06-15');
+  assert.equal(p1.amountPaise, 45_000);
+  assert.equal(p1.category, 'Food');
+  assert.equal(p1.date, '2026-06-14');
+  assert.equal(p1.type, 'expense');
+  assert.equal(p1.confidence, 'high');
+
+  const p2 = parseNaturalLanguageTransaction('Freelance payout 12.5k today', '2026-06-15');
+  assert.equal(p2.amountPaise, 1_250_000);
+  assert.equal(p2.type, 'income');
+  assert.equal(p2.category, 'Income');
+  assert.equal(p2.date, '2026-06-15');
+});
+
+test('Financial Health Score (0-100) and Affordability Pre-Purchase Simulator', () => {
+  const today = '2026-06-15';
+  const demo = buildDemoDataset(today);
+  const personalTxs = demo.transactions.filter((t) => (t.workspace ?? 'personal') === 'personal');
+
+  const health = calculateFinancialHealthScore({
+    transactions: personalTxs,
+    subscriptions: demo.subscriptions,
+    budgets: demo.budgets,
+    today,
+  });
+  assert.ok(health.score >= 0 && health.score <= 100);
+  assert.equal(health.fiftyThirtyTwenty.hasIncome, true);
+
+  // Small safe purchase vs huge budget-breaking purchase
+  const smallSim = simulatePurchaseAffordability({
+    amountPaise: rupeesToPaise(200),
+    category: 'Travel',
+    transactions: personalTxs,
+    subscriptions: demo.subscriptions,
+    budgets: demo.budgets,
+    today,
+  });
+  const hugeSim = simulatePurchaseAffordability({
+    amountPaise: rupeesToPaise(80_000),
+    category: 'Shopping',
+    transactions: personalTxs,
+    subscriptions: demo.subscriptions,
+    budgets: demo.budgets,
+    today,
+  });
+  assert.equal(hugeSim.verdict, 'risk');
+  assert.equal(hugeSim.nextMonthCarryOverDeltaPaise, -rupeesToPaise(80_000));
+  assert.ok(smallSim.afterSafeDailyPaise! >= hugeSim.afterSafeDailyPaise!);
+});
+
+test('Subscription Waste Analyzer, RFC-5545 .ics Export, Auto-Detection & Nice Chart Ticks', () => {
+  const subs: Subscription[] = [
+    { id: 's1', name: 'Netflix', amountPaise: 64_900, cycle: 'monthly', category: 'Bills', nextRenewalDate: '2026-06-18', billingDay: 18, status: 'active', paidRenewalDates: [] },
+    { id: 's2', name: 'Spotify', amountPaise: 11_900, cycle: 'monthly', category: 'Bills', nextRenewalDate: '2026-06-20', billingDay: 20, status: 'active', paidRenewalDates: [] },
+    { id: 's3', name: 'Paused Gym', amountPaise: 200_000, cycle: 'monthly', category: 'Other', nextRenewalDate: '2026-06-25', billingDay: 25, status: 'paused', paidRenewalDates: [] },
+  ];
+
+  const waste = analyzeSubscriptionWaste(subs);
+  assert.equal(waste.duplicateCategories.length, 1);
+  assert.equal(waste.duplicateCategories[0].category, 'Bills');
+  assert.equal(waste.duplicateCategories[0].count, 2);
+  assert.equal(waste.pausedAnnualSavingsPaise, 2_400_000);
+
+  const ics = generateRenewalsIcs(subs);
+  assert.ok(ics.startsWith('BEGIN:VCALENDAR'));
+  assert.ok(ics.includes('Netflix'));
+  assert.ok(!ics.includes('Paused Gym'), 'Paused subscriptions should not emit .ics reminders');
+  assert.ok(ics.includes('TRIGGER:-P3D'));
+
+  // Recurring Expense Auto-Detection
+  const recurringTxs: Transaction[] = [
+    { id: 'r1', date: '2026-04-08', type: 'expense', category: 'Bills', amountPaise: 99_900, note: 'Airtel Postpaid Family', recurring: false },
+    { id: 'r2', date: '2026-05-08', type: 'expense', category: 'Bills', amountPaise: 99_900, note: 'Airtel Postpaid Family', recurring: false },
+    { id: 'r3', date: '2026-06-08', type: 'expense', category: 'Bills', amountPaise: 99_900, note: 'Airtel Postpaid Family', recurring: false },
+  ];
+  const detected = detectPotentialSubscriptions(recurringTxs, subs);
+  assert.equal(detected.length, 1);
+  assert.equal(detected[0].suggestedName, 'Airtel Postpaid Family');
+  assert.equal(detected[0].occurrences, 3);
+
+  // Nice chart max tick
+  assert.equal(computeNiceMaxTick(rupeesToPaise(87_400)), rupeesToPaise(100_000));
+  assert.equal(computeNiceMaxTick(rupeesToPaise(21_000)), rupeesToPaise(25_000));
+});
+
+test('Demo Dataset Integrity, Merge Preservation, Scenario Presets & Forecast Invariant', () => {
+  const today = '2026-06-15';
+  const demo = buildDemoDataset(today);
+  const personalTxs = demo.transactions.filter((t) => (t.workspace ?? 'personal') === 'personal');
+  const balances = calculateAccountBalances(demo.accounts, personalTxs, 'personal');
+
+  const cashAcc = balances.summaries.find((s) => s.account.kind === 'cash');
+  assert.ok(cashAcc && cashAcc.currentBalancePaise >= 0, 'Demo Cash Wallet must have non-negative balance');
+
+  const hdfcAcc = balances.summaries.find((s) => s.account.id === 'demo-acc-hdfc');
+  assert.ok(hdfcAcc, 'HDFC account must exist');
+  assert.equal(hdfcAcc.reconciliationDiscrepancyPaise, 0, 'HDFC reconciled balance must match live balance (0 discrepancy)');
+
+  // Forecast invariant: projectedTotalPaise >= actualSpentPaise even on day 1 or with future transactions
+  const forecast = calculateMonthEndForecast(personalTxs, demo.subscriptions, demo.budgets, today);
+  assert.ok(forecast.projectedTotalPaise >= forecast.actualSpentPaise);
+
+  // mergeDemoDataset preserves user-created business invoices & contacts
+  const customInv = {
+    id: 'user-inv-99',
+    invoiceNumber: 'INV-2026-999',
+    direction: 'receivable' as const,
+    contactId: 'user-c-1',
+    contactName: 'Custom Client',
+    issueDate: today,
+    dueDate: '2026-06-30',
+    amountPaise: rupeesToPaise(50_000),
+    status: 'sent' as const,
+    note: 'Custom work',
+  };
+  const merged = mergeDemoDataset(
+    {
+      ...demo,
+      business: {
+        ...demo.business,
+        invoices: [customInv, ...demo.business.invoices],
+      },
+    },
+    today
+  );
+  assert.ok(
+    merged.business.invoices.some((i) => i.id === 'user-inv-99'),
+    'mergeDemoDataset must preserve user-added business invoices'
+  );
+
+  // Scenario presets
+  const emptyPreset = buildScenarioDataset('empty', today);
+  assert.equal(emptyPreset.transactions.length, 0);
+  const crisisPreset = buildScenarioDataset('overspend', today);
+  const crisisTxs = crisisPreset.transactions.filter((t) => (t.workspace ?? 'personal') === 'personal');
+  const crisisForecast = calculateMonthEndForecast(crisisTxs, crisisPreset.subscriptions, crisisPreset.budgets, today);
+  assert.equal(crisisForecast.isEarlyOverspendWarning, true);
+});
+
+
 

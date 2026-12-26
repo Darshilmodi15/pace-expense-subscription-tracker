@@ -183,6 +183,10 @@ export function formatDisplayDate(
   return new Intl.DateTimeFormat(getIntlLocale(lang), options).format(utcDate);
 }
 
+export function formatShortDate(dateStr: string, lang: LanguageCode = 'en'): string {
+  return formatDisplayDate(dateStr, lang, 'short');
+}
+
 export function formatMonthLabel(monthKey: string, lang: LanguageCode = 'en', short = false): string {
   const parsed = parseMonthKey(monthKey);
   if (!parsed) return monthKey;

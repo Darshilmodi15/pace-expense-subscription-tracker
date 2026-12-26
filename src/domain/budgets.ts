@@ -96,17 +96,24 @@ export function getFirstMonthWithData(transactions: Transaction[], fallbackMonth
 /**
  * Dynamically derives monthly carry-over ledger from the first month with data
  * through targetMonthKey (including empty months). Never stored, always derived.
+ * When `asOfDate` is supplied and `targetMonthKey === getMonthKey(asOfDate)`,
+ * only transactions on or before `asOfDate` are counted for that month.
  */
 export function evaluateBudgetForMonth(
   transactions: Transaction[],
   monthlyBudgetPaise: number | null,
   targetMonthKey: string,
-  category?: ExpenseCategory
+  category?: ExpenseCategory,
+  asOfDate?: string
 ): BudgetEvaluation {
+  const asOfMonthKey = asOfDate ? getMonthKey(asOfDate) : null;
+  const shouldCutoffTargetMonth = Boolean(asOfDate && asOfMonthKey === targetMonthKey);
+
   const spentInTargetMonth = transactions.reduce((sum, tx) => {
     if (tx.type !== 'expense') return sum;
     if (category && tx.category !== category) return sum;
     if (getMonthKey(tx.date) !== targetMonthKey) return sum;
+    if (shouldCutoffTargetMonth && asOfDate && tx.date > asOfDate) return sum;
     return sum + tx.amountPaise;
   }, 0);
 
@@ -124,7 +131,11 @@ export function evaluateBudgetForMonth(
     };
   }
 
-  const firstMonth = getFirstMonthWithData(transactions, targetMonthKey);
+  const eligibleForRange = asOfDate
+    ? transactions.filter((tx) => tx.date <= asOfDate || getMonthKey(tx.date) !== asOfMonthKey)
+    : transactions;
+
+  const firstMonth = getFirstMonthWithData(eligibleForRange, targetMonthKey);
   const startMonth = firstMonth <= targetMonthKey ? firstMonth : targetMonthKey;
   const months = listMonthsInclusive(startMonth, targetMonthKey);
 
@@ -134,6 +145,7 @@ export function evaluateBudgetForMonth(
     if (tx.type !== 'expense') continue;
     if (category && tx.category !== category) continue;
     const mk = getMonthKey(tx.date);
+    if (asOfDate && mk === asOfMonthKey && tx.date > asOfDate) continue;
     spentByMonth.set(mk, (spentByMonth.get(mk) ?? 0) + tx.amountPaise);
   }
 
@@ -182,12 +194,15 @@ export function evaluateBudgetForMonth(
 export function evaluateAllBudgets(
   transactions: Transaction[],
   budgets: BudgetsConfig,
-  targetMonthKey: string
+  targetMonthKey: string,
+  asOfDate?: string
 ): AllBudgetsSummary {
   const overall = evaluateBudgetForMonth(
     transactions,
     budgets.overallMonthlyPaise,
-    targetMonthKey
+    targetMonthKey,
+    undefined,
+    asOfDate
   );
 
   const categories = {} as Record<ExpenseCategory, BudgetEvaluation>;
@@ -199,7 +214,13 @@ export function evaluateAllBudgets(
 
   for (const cat of EXPENSE_CATEGORIES) {
     const budgetVal = budgets.categories[cat] ?? null;
-    const evaluation = evaluateBudgetForMonth(transactions, budgetVal, targetMonthKey, cat);
+    const evaluation = evaluateBudgetForMonth(
+      transactions,
+      budgetVal,
+      targetMonthKey,
+      cat,
+      asOfDate
+    );
     categories[cat] = evaluation;
     if (evaluation.status === 'warning' || evaluation.status === 'exceeded') {
       alerts.push({ scope: cat, status: evaluation.status, evaluation });
@@ -224,7 +245,8 @@ export function calculateSafeToSpend(
   transactions: Transaction[],
   subscriptions: Subscription[],
   budgets: BudgetsConfig,
-  today: string
+  today: string,
+  asOfDate: string = today
 ): SafeToSpendSummary {
   const parts = parseDateParts(today);
   const monthKey = getMonthKey(today);
@@ -232,7 +254,13 @@ export function calculateSafeToSpend(
   const dayOfMonth = parts ? parts.day : 1;
   const daysLeftIncludingToday = Math.max(1, totalDays - dayOfMonth + 1);
 
-  const overall = evaluateBudgetForMonth(transactions, budgets.overallMonthlyPaise, monthKey);
+  const overall = evaluateBudgetForMonth(
+    transactions,
+    budgets.overallMonthlyPaise,
+    monthKey,
+    undefined,
+    asOfDate
+  );
   const unpaidRenewalsDuePaise = getUnpaidRenewalsDueByMonthEndTotal(
     subscriptions,
     today,

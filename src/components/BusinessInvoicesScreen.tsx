@@ -1,16 +1,33 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Building,
   CheckCircle2,
   FileText,
+  Pencil,
   Plus,
+  Trash2,
   X,
 } from 'lucide-react';
-import type { ContactType, InvoiceDirection } from '../domain/types';
+import type { ContactRecord, ContactType, Invoice, InvoiceDirection } from '../domain/types';
 import { getRolePermissions, ROLE_LABELS } from '../domain/business';
-import { formatINR, parseRupeesInput } from '../domain/money';
+import { formatINR, formatPaiseForInput, parseRupeesInput } from '../domain/money';
 import { formatDisplayDate, isValidDateString } from '../domain/dates';
 import { useApp } from '../contexts/AppContext';
+import { ConfirmDialog } from './ConfirmDialog';
+
+function computeNextInvoiceNumber(invoices: Invoice[], today: string): string {
+  const year = today.slice(0, 4) || String(new Date().getFullYear());
+  let maxSeq = 0;
+  for (const inv of invoices) {
+    const match = inv.invoiceNumber.match(/(\d+)$/);
+    if (match) {
+      const num = parseInt(match[1], 10);
+      if (Number.isFinite(num) && num > maxSeq) maxSeq = num;
+    }
+  }
+  const nextSeq = String(maxSeq + 1).padStart(3, '0');
+  return `INV-${year}-${nextSeq}`;
+}
 
 export const BusinessInvoicesScreen: React.FC = () => {
   const {
@@ -18,8 +35,10 @@ export const BusinessInvoicesScreen: React.FC = () => {
     today,
     businessSummary,
     saveInvoice,
+    deleteInvoice,
     settleInvoiceNow,
     saveContact,
+    deleteContact,
   } = useApp();
 
   const lang = state.preferences.language;
@@ -33,25 +52,78 @@ export const BusinessInvoicesScreen: React.FC = () => {
   const [showInvoiceForm, setShowInvoiceForm] = useState(false);
   const [showContactForm, setShowContactForm] = useState(false);
 
-  // Invoice Form state
-  const [invoiceNumber, setInvoiceNumber] = useState(`INV-${new Date().getFullYear()}-048`);
+  const nextAutoNumber = useMemo(
+    () => computeNextInvoiceNumber(biz.invoices, today),
+    [biz.invoices, today]
+  );
+
+  // Invoice Form state (create or edit)
+  const [editingInv, setEditingInv] = useState<Invoice | null>(null);
+  const [invoiceNumber, setInvoiceNumber] = useState(nextAutoNumber);
   const [direction, setDirection] = useState<InvoiceDirection>('receivable');
   const [contactName, setContactName] = useState('');
   const [amountRaw, setAmountRaw] = useState('');
   const [dueDate, setDueDate] = useState(today);
   const [invNote, setInvNote] = useState('');
   const [invError, setInvError] = useState('');
+  const [deleteInvTarget, setDeleteInvTarget] = useState<Invoice | null>(null);
 
-  // Contact Form state
+  // Contact Form state (create or edit)
+  const [editingContact, setEditingContact] = useState<ContactRecord | null>(null);
   const [cName, setCName] = useState('');
   const [cType, setCType] = useState<ContactType>('customer');
   const [cEmail, setCEmail] = useState('');
   const [cGstin, setCGstin] = useState('');
   const [cError, setCError] = useState('');
+  const [deleteContactTarget, setDeleteContactTarget] = useState<ContactRecord | null>(null);
 
   const filteredInvoices = biz.invoices.filter((inv) =>
     dirFilter === 'all' ? true : inv.direction === dirFilter
   );
+
+  const openNewInvoice = () => {
+    setEditingInv(null);
+    setInvoiceNumber(computeNextInvoiceNumber(biz.invoices, today));
+    setDirection('receivable');
+    setContactName('');
+    setAmountRaw('');
+    setDueDate(today);
+    setInvNote('');
+    setInvError('');
+    setShowInvoiceForm(true);
+  };
+
+  const openEditInvoice = (inv: Invoice) => {
+    setEditingInv(inv);
+    setInvoiceNumber(inv.invoiceNumber);
+    setDirection(inv.direction);
+    setContactName(inv.contactName);
+    setAmountRaw(formatPaiseForInput(inv.amountPaise));
+    setDueDate(inv.dueDate);
+    setInvNote(inv.note);
+    setInvError('');
+    setShowInvoiceForm(true);
+  };
+
+  const openNewContact = () => {
+    setEditingContact(null);
+    setCName('');
+    setCType('customer');
+    setCEmail('');
+    setCGstin('');
+    setCError('');
+    setShowContactForm(true);
+  };
+
+  const openEditContact = (c: ContactRecord) => {
+    setEditingContact(c);
+    setCName(c.name);
+    setCType(c.type);
+    setCEmail(c.email);
+    setCGstin(c.gstin ?? '');
+    setCError('');
+    setShowContactForm(true);
+  };
 
   const handleSaveInvoice = (e: React.FormEvent) => {
     e.preventDefault();
@@ -71,22 +143,30 @@ export const BusinessInvoicesScreen: React.FC = () => {
     const matchedContact = biz.contacts.find(
       (c) => c.name.toLowerCase() === contactName.trim().toLowerCase()
     );
-    saveInvoice({
-      invoiceNumber: invoiceNumber.trim(),
-      direction,
-      contactId: matchedContact?.id ?? `contact-ad-hoc-${Date.now()}`,
-      contactName: contactName.trim(),
-      issueDate: today,
-      dueDate,
-      amountPaise: paise,
-      status: dueDate < today ? 'overdue' : 'sent',
-      note: invNote.trim(),
-    });
-    setContactName('');
-    setAmountRaw('');
-    setInvNote('');
-    setInvError('');
+    saveInvoice(
+      {
+        invoiceNumber: invoiceNumber.trim(),
+        direction,
+        contactId: matchedContact?.id ?? editingInv?.contactId ?? `contact-ad-hoc-${Date.now()}`,
+        contactName: contactName.trim(),
+        issueDate: editingInv?.issueDate ?? today,
+        dueDate,
+        amountPaise: paise,
+        status:
+          editingInv?.status === 'paid'
+            ? 'paid'
+            : dueDate < today
+              ? 'overdue'
+              : 'sent',
+        paidDate: editingInv?.paidDate,
+        linkedTransactionId: editingInv?.linkedTransactionId,
+        note: invNote.trim(),
+      },
+      editingInv?.id
+    );
+    setEditingInv(null);
     setShowInvoiceForm(false);
+    setInvError('');
   };
 
   const handleSaveContact = (e: React.FormEvent) => {
@@ -95,19 +175,20 @@ export const BusinessInvoicesScreen: React.FC = () => {
       setCError('Contact name and email are required.');
       return;
     }
-    saveContact({
-      name: cName.trim(),
-      type: cType,
-      email: cEmail.trim(),
-      gstin: cGstin.trim() || undefined,
-      paymentTermsDays: 30,
-      notes: '',
-    });
-    setCName('');
-    setCEmail('');
-    setCGstin('');
-    setCError('');
+    saveContact(
+      {
+        name: cName.trim(),
+        type: cType,
+        email: cEmail.trim(),
+        gstin: cGstin.trim() || undefined,
+        paymentTermsDays: editingContact?.paymentTermsDays ?? 30,
+        notes: editingContact?.notes ?? '',
+      },
+      editingContact?.id
+    );
+    setEditingContact(null);
     setShowContactForm(false);
+    setCError('');
   };
 
   return (
@@ -115,23 +196,23 @@ export const BusinessInvoicesScreen: React.FC = () => {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
-          <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight">
+          <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-[#0F172A] dark:text-[#F8FAFC]">
             Invoices, Customers &amp; Vendors
           </h1>
-          <p className="mt-1 text-sm text-[#4B5563] dark:text-[#9AA3B2]">
+          <p className="mt-1 text-sm text-[#475569] dark:text-[#94A3B8]">
             Track open receivables and vendor payables. Settling an invoice posts a linked business transaction and audit entry.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex p-1 rounded-xl bg-[#EEF1F5] dark:bg-[#1C2028]">
+          <div className="inline-flex p-1 rounded-xl bg-[#F2F1EC] dark:bg-[#171F30] border border-[#E6E4DD] dark:border-[#232F46]">
             <button
               type="button"
               onClick={() => setTab('invoices')}
-              className={`min-h-[38px] px-3.5 rounded-lg text-xs sm:text-sm font-semibold cursor-pointer ${
+              className={`min-h-[36px] px-3.5 rounded-lg text-xs sm:text-sm font-semibold cursor-pointer ${
                 tab === 'invoices'
-                  ? 'bg-white dark:bg-[#2A303C] text-[#10141B] dark:text-[#F3F5F8] shadow-xs'
-                  : 'text-[#6B7280] dark:text-[#9AA3B2]'
+                  ? 'bg-white dark:bg-[#232F46] text-[#0F172A] dark:text-[#F8FAFC] shadow-xs'
+                  : 'text-[#64748B] dark:text-[#94A3B8]'
               }`}
             >
               Invoices ({biz.invoices.length})
@@ -139,10 +220,10 @@ export const BusinessInvoicesScreen: React.FC = () => {
             <button
               type="button"
               onClick={() => setTab('contacts')}
-              className={`min-h-[38px] px-3.5 rounded-lg text-xs sm:text-sm font-semibold cursor-pointer ${
+              className={`min-h-[36px] px-3.5 rounded-lg text-xs sm:text-sm font-semibold cursor-pointer ${
                 tab === 'contacts'
-                  ? 'bg-white dark:bg-[#2A303C] text-[#10141B] dark:text-[#F3F5F8] shadow-xs'
-                  : 'text-[#6B7280] dark:text-[#9AA3B2]'
+                  ? 'bg-white dark:bg-[#232F46] text-[#0F172A] dark:text-[#F8FAFC] shadow-xs'
+                  : 'text-[#64748B] dark:text-[#94A3B8]'
               }`}
             >
               Directory ({biz.contacts.length})
@@ -152,12 +233,24 @@ export const BusinessInvoicesScreen: React.FC = () => {
           {canManage && (
             <button
               type="button"
-              onClick={() =>
-                tab === 'invoices'
-                  ? setShowInvoiceForm((v) => !v)
-                  : setShowContactForm((v) => !v)
-              }
-              className="min-h-[44px] px-4 py-2 rounded-xl bg-[#0A875D] hover:bg-[#08714D] dark:bg-[#2EE6A6] dark:hover:bg-[#24D396] text-white dark:text-[#062017] text-xs sm:text-sm font-semibold inline-flex items-center gap-2 whitespace-nowrap cursor-pointer"
+              onClick={() => {
+                if (tab === 'invoices') {
+                  if (showInvoiceForm) {
+                    setShowInvoiceForm(false);
+                    setEditingInv(null);
+                  } else {
+                    openNewInvoice();
+                  }
+                } else {
+                  if (showContactForm) {
+                    setShowContactForm(false);
+                    setEditingContact(null);
+                  } else {
+                    openNewContact();
+                  }
+                }
+              }}
+              className="min-h-[42px] px-4 py-2 rounded-xl bg-[#4338CA] hover:bg-[#3730A3] dark:bg-[#6366F1] dark:hover:bg-[#818CF8] text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-2 whitespace-nowrap cursor-pointer shadow-xs"
             >
               {(tab === 'invoices' ? showInvoiceForm : showContactForm) ? (
                 <>
@@ -176,26 +269,26 @@ export const BusinessInvoicesScreen: React.FC = () => {
       </div>
 
       {/* AR / AP Summary Strip */}
-      <section className="rounded-2xl bg-white dark:bg-[#15181E] border border-[#E4E7EC] dark:border-[#252A34] p-5 grid grid-cols-1 sm:grid-cols-3 gap-5">
+      <section className="pace-card rounded-2xl bg-white dark:bg-[#111623] border border-[#E6E4DD] dark:border-[#1E293B] p-5 grid grid-cols-1 sm:grid-cols-3 gap-5">
         <div>
-          <div className="text-xs text-[#6B7280] dark:text-[#848E9F]">Open Receivables (AR)</div>
-          <div className="mt-1 font-mono text-2xl font-bold tabular-nums text-[#0A875D] dark:text-[#2EE6A6]">
+          <div className="text-xs text-[#64748B] dark:text-[#94A3B8]">Open Receivables (AR)</div>
+          <div className="mt-1 font-mono text-2xl font-bold tabular-nums text-[#047857] dark:text-[#34D399] monetary-value">
             {formatINR(businessSummary.totalReceivablesOpenPaise, { lang })}
           </div>
         </div>
         <div>
-          <div className="text-xs text-[#6B7280] dark:text-[#848E9F]">Open Payables (AP)</div>
-          <div className="mt-1 font-mono text-2xl font-bold tabular-nums">
+          <div className="text-xs text-[#64748B] dark:text-[#94A3B8]">Open Payables (AP)</div>
+          <div className="mt-1 font-mono text-2xl font-bold tabular-nums text-[#0F172A] dark:text-[#F8FAFC] monetary-value">
             {formatINR(businessSummary.totalPayablesOpenPaise, { lang })}
           </div>
         </div>
         <div>
-          <div className="text-xs text-[#6B7280] dark:text-[#848E9F]">Overdue Invoices</div>
+          <div className="text-xs text-[#64748B] dark:text-[#94A3B8]">Overdue Invoices</div>
           <div
             className={`mt-1 font-mono text-2xl font-bold tabular-nums ${
               businessSummary.overdueInvoiceCount > 0
-                ? 'text-rose-600 dark:text-rose-400'
-                : 'text-[#0A875D] dark:text-[#2EE6A6]'
+                ? 'text-[#BE123C] dark:text-[#FB7185]'
+                : 'text-[#047857] dark:text-[#34D399]'
             }`}
           >
             {businessSummary.overdueInvoiceCount}
@@ -208,18 +301,20 @@ export const BusinessInvoicesScreen: React.FC = () => {
           {showInvoiceForm && (
             <form
               onSubmit={handleSaveInvoice}
-              className="rounded-2xl bg-white dark:bg-[#15181E] border border-[#0A875D]/40 dark:border-[#2EE6A6]/40 p-5 sm:p-6 space-y-4"
+              className="pace-card rounded-2xl bg-white dark:bg-[#111623] border border-[#4338CA]/40 dark:border-[#6366F1]/40 p-5 sm:p-6 space-y-4"
               noValidate
             >
-              <h2 className="text-base font-semibold">Create Invoice Record</h2>
+              <h2 className="text-base font-semibold text-[#0F172A] dark:text-[#F8FAFC]">
+                {editingInv ? `Edit ${editingInv.invoiceNumber}` : 'Create Invoice Record'}
+              </h2>
               {invError && (
-                <p role="alert" className="text-xs font-medium text-rose-600 dark:text-rose-400">
+                <p role="alert" className="text-xs font-medium text-[#BE123C] dark:text-[#FB7185]">
                   {invError}
                 </p>
               )}
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                 <div>
-                  <label htmlFor="inv-num" className="block text-xs font-medium text-[#4B5563] dark:text-[#9AA3B2] mb-1.5">
+                  <label htmlFor="inv-num" className="block text-xs font-medium text-[#475569] dark:text-[#94A3B8] mb-1.5">
                     Invoice #
                   </label>
                   <input
@@ -227,25 +322,25 @@ export const BusinessInvoicesScreen: React.FC = () => {
                     type="text"
                     value={invoiceNumber}
                     onChange={(e) => setInvoiceNumber(e.target.value)}
-                    className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-[#F6F7F9] dark:bg-[#1C2028] border border-[#E4E7EC] dark:border-[#2C323E] font-mono text-sm"
+                    className="w-full min-h-[42px] px-3.5 py-2 rounded-xl bg-[#F8F7F4] dark:bg-[#171F30] border border-[#E6E4DD] dark:border-[#232F46] font-mono text-sm text-[#0F172A] dark:text-[#F8FAFC]"
                   />
                 </div>
                 <div>
-                  <label htmlFor="inv-dir" className="block text-xs font-medium text-[#4B5563] dark:text-[#9AA3B2] mb-1.5">
+                  <label htmlFor="inv-dir" className="block text-xs font-medium text-[#475569] dark:text-[#94A3B8] mb-1.5">
                     Type
                   </label>
                   <select
                     id="inv-dir"
                     value={direction}
                     onChange={(e) => setDirection(e.target.value as InvoiceDirection)}
-                    className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-[#F6F7F9] dark:bg-[#1C2028] border border-[#E4E7EC] dark:border-[#2C323E] text-sm"
+                    className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-[#F8F7F4] dark:bg-[#171F30] border border-[#E6E4DD] dark:border-[#232F46] text-sm text-[#0F172A] dark:text-[#F8FAFC]"
                   >
                     <option value="receivable">Customer Receivable (AR)</option>
                     <option value="payable">Vendor Payable (AP)</option>
                   </select>
                 </div>
                 <div>
-                  <label htmlFor="inv-contact" className="block text-xs font-medium text-[#4B5563] dark:text-[#9AA3B2] mb-1.5">
+                  <label htmlFor="inv-contact" className="block text-xs font-medium text-[#475569] dark:text-[#94A3B8] mb-1.5">
                     Customer / Vendor
                   </label>
                   <input
@@ -254,11 +349,11 @@ export const BusinessInvoicesScreen: React.FC = () => {
                     value={contactName}
                     onChange={(e) => setContactName(e.target.value)}
                     placeholder="Kestrel Logistics Ltd."
-                    className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-[#F6F7F9] dark:bg-[#1C2028] border border-[#E4E7EC] dark:border-[#2C323E] text-sm"
+                    className="w-full min-h-[42px] px-3.5 py-2 rounded-xl bg-[#F8F7F4] dark:bg-[#171F30] border border-[#E6E4DD] dark:border-[#232F46] text-sm text-[#0F172A] dark:text-[#F8FAFC]"
                   />
                 </div>
                 <div>
-                  <label htmlFor="inv-amount" className="block text-xs font-medium text-[#4B5563] dark:text-[#9AA3B2] mb-1.5">
+                  <label htmlFor="inv-amount" className="block text-xs font-medium text-[#475569] dark:text-[#94A3B8] mb-1.5">
                     Amount (INR)
                   </label>
                   <input
@@ -268,14 +363,14 @@ export const BusinessInvoicesScreen: React.FC = () => {
                     value={amountRaw}
                     onChange={(e) => setAmountRaw(e.target.value)}
                     placeholder="75000"
-                    className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-[#F6F7F9] dark:bg-[#1C2028] border border-[#E4E7EC] dark:border-[#2C323E] font-mono text-sm font-semibold tabular-nums"
+                    className="w-full min-h-[42px] px-3.5 py-2 rounded-xl bg-[#F8F7F4] dark:bg-[#171F30] border border-[#E6E4DD] dark:border-[#232F46] font-mono text-sm font-semibold tabular-nums text-[#0F172A] dark:text-[#F8FAFC]"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div>
-                  <label htmlFor="inv-due" className="block text-xs font-medium text-[#4B5563] dark:text-[#9AA3B2] mb-1.5">
+                  <label htmlFor="inv-due" className="block text-xs font-medium text-[#475569] dark:text-[#94A3B8] mb-1.5">
                     Due Date
                   </label>
                   <input
@@ -283,11 +378,11 @@ export const BusinessInvoicesScreen: React.FC = () => {
                     type="date"
                     value={dueDate}
                     onChange={(e) => setDueDate(e.target.value)}
-                    className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-[#F6F7F9] dark:bg-[#1C2028] border border-[#E4E7EC] dark:border-[#2C323E] font-mono text-sm"
+                    className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-[#F8F7F4] dark:bg-[#171F30] border border-[#E6E4DD] dark:border-[#232F46] font-mono text-sm text-[#0F172A] dark:text-[#F8FAFC]"
                   />
                 </div>
                 <div className="sm:col-span-2">
-                  <label htmlFor="inv-note" className="block text-xs font-medium text-[#4B5563] dark:text-[#9AA3B2] mb-1.5">
+                  <label htmlFor="inv-note" className="block text-xs font-medium text-[#475569] dark:text-[#94A3B8] mb-1.5">
                     Description / Line Item Summary
                   </label>
                   <input
@@ -296,7 +391,7 @@ export const BusinessInvoicesScreen: React.FC = () => {
                     value={invNote}
                     onChange={(e) => setInvNote(e.target.value)}
                     placeholder="Monthly product retainer — June milestone"
-                    className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-[#F6F7F9] dark:bg-[#1C2028] border border-[#E4E7EC] dark:border-[#2C323E] text-sm"
+                    className="w-full min-h-[42px] px-3.5 py-2 rounded-xl bg-[#F8F7F4] dark:bg-[#171F30] border border-[#E6E4DD] dark:border-[#232F46] text-sm text-[#0F172A] dark:text-[#F8FAFC]"
                   />
                 </div>
               </div>
@@ -304,25 +399,28 @@ export const BusinessInvoicesScreen: React.FC = () => {
               <div className="flex items-center justify-end gap-3">
                 <button
                   type="button"
-                  onClick={() => setShowInvoiceForm(false)}
-                  className="min-h-[44px] px-4 py-2 rounded-xl border border-[#E4E7EC] dark:border-[#2C323E] text-sm font-medium cursor-pointer"
+                  onClick={() => {
+                    setShowInvoiceForm(false);
+                    setEditingInv(null);
+                  }}
+                  className="min-h-[42px] px-4 py-2 rounded-xl border border-[#E6E4DD] dark:border-[#232F46] text-sm font-medium cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="min-h-[44px] px-5 py-2 rounded-xl bg-[#0A875D] hover:bg-[#08714D] dark:bg-[#2EE6A6] dark:hover:bg-[#24D396] text-white dark:text-[#062017] text-sm font-semibold cursor-pointer"
+                  className="min-h-[42px] px-5 py-2 rounded-xl bg-[#4338CA] hover:bg-[#3730A3] dark:bg-[#6366F1] dark:hover:bg-[#818CF8] text-white text-sm font-semibold cursor-pointer"
                 >
-                  Save Invoice
+                  {editingInv ? 'Update Invoice' : 'Save Invoice'}
                 </button>
               </div>
             </form>
           )}
 
-          <section className="rounded-2xl bg-white dark:bg-[#15181E] border border-[#E4E7EC] dark:border-[#252A34] overflow-hidden">
-            <div className="px-5 py-3.5 border-b border-[#E4E7EC] dark:border-[#252A34] flex flex-wrap items-center justify-between gap-3">
-              <h2 className="text-sm font-semibold inline-flex items-center gap-2">
-                <FileText className="w-4 h-4 text-[#0A875D] dark:text-[#2EE6A6]" aria-hidden="true" />
+          <section className="pace-card rounded-2xl bg-white dark:bg-[#111623] border border-[#E6E4DD] dark:border-[#1E293B] overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-[#E6E4DD] dark:border-[#1E293B] flex flex-wrap items-center justify-between gap-3">
+              <h2 className="text-sm font-semibold inline-flex items-center gap-2 text-[#0F172A] dark:text-[#F8FAFC]">
+                <FileText className="w-4 h-4 text-[#4338CA] dark:text-[#818CF8]" aria-hidden="true" />
                 <span>Invoice Ledger</span>
               </h2>
               <div className="flex items-center gap-1.5 text-xs">
@@ -333,8 +431,8 @@ export const BusinessInvoicesScreen: React.FC = () => {
                     onClick={() => setDirFilter(d)}
                     className={`min-h-[32px] px-3 rounded-lg font-semibold capitalize cursor-pointer ${
                       dirFilter === d
-                        ? 'bg-[#E7F7F0] dark:bg-[#1B2A25] text-[#086A49] dark:text-[#2EE6A6]'
-                        : 'text-[#6B7280] dark:text-[#9AA3B2] hover:bg-[#EEF1F5] dark:hover:bg-[#1C2028]'
+                        ? 'bg-[#EEF2FF] dark:bg-[#6366F1]/20 text-[#4338CA] dark:text-[#A5B4FC]'
+                        : 'text-[#64748B] dark:text-[#94A3B8] hover:bg-[#F2F1EC] dark:hover:bg-[#171F30]'
                     }`}
                   >
                     {d === 'all' ? 'All' : d === 'receivable' ? 'Receivables' : 'Payables'}
@@ -344,11 +442,11 @@ export const BusinessInvoicesScreen: React.FC = () => {
             </div>
 
             {filteredInvoices.length === 0 ? (
-              <p className="py-12 text-center text-sm text-[#6B7280] dark:text-[#848E9F]">
+              <p className="py-12 text-center text-sm text-[#64748B] dark:text-[#94A3B8]">
                 No invoices match this filter.
               </p>
             ) : (
-              <ul className="divide-y divide-[#E4E7EC] dark:divide-[#252A34]">
+              <ul className="divide-y divide-[#E6E4DD] dark:divide-[#1E293B]">
                 {filteredInvoices.map((inv) => {
                   const isOverdue =
                     inv.status === 'overdue' || (inv.status === 'sent' && inv.dueDate < today);
@@ -359,23 +457,25 @@ export const BusinessInvoicesScreen: React.FC = () => {
                     >
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-mono text-xs font-semibold text-[#6B7280] dark:text-[#848E9F]">
+                          <span className="font-mono text-xs font-semibold text-[#64748B] dark:text-[#94A3B8]">
                             {inv.invoiceNumber}
                           </span>
-                          <span className="text-sm font-semibold">{inv.contactName}</span>
+                          <span className="text-sm font-semibold text-[#0F172A] dark:text-[#F8FAFC]">
+                            {inv.contactName}
+                          </span>
                           <span
                             className={`text-xs font-semibold ${
                               inv.status === 'paid'
-                                ? 'text-[#0A875D] dark:text-[#2EE6A6]'
+                                ? 'text-[#047857] dark:text-[#34D399]'
                                 : isOverdue
-                                  ? 'text-rose-600 dark:text-rose-400'
-                                  : 'text-amber-600 dark:text-amber-400'
+                                  ? 'text-[#BE123C] dark:text-[#FB7185]'
+                                  : 'text-[#B45309] dark:text-[#FBBF24]'
                             }`}
                           >
                             · {inv.status === 'paid' ? 'Paid' : isOverdue ? 'Overdue' : 'Open'}
                           </span>
                         </div>
-                        <div className="mt-1 text-xs text-[#6B7280] dark:text-[#848E9F] flex flex-wrap items-center gap-2">
+                        <div className="mt-1 text-xs text-[#64748B] dark:text-[#94A3B8] flex flex-wrap items-center gap-2">
                           <span>{inv.direction === 'receivable' ? 'Receivable (AR)' : 'Payable (AP)'}</span>
                           <span aria-hidden="true">·</span>
                           <span className="font-mono tabular-nums">
@@ -390,12 +490,12 @@ export const BusinessInvoicesScreen: React.FC = () => {
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-3 shrink-0">
+                      <div className="flex items-center gap-2 shrink-0 flex-wrap">
                         <span
-                          className={`font-mono text-base font-bold tabular-nums ${
+                          className={`font-mono text-base font-bold tabular-nums monetary-value mr-1 ${
                             inv.direction === 'receivable'
-                              ? 'text-[#0A875D] dark:text-[#2EE6A6]'
-                              : ''
+                              ? 'text-[#047857] dark:text-[#34D399]'
+                              : 'text-[#0F172A] dark:text-[#F8FAFC]'
                           }`}
                         >
                           {inv.direction === 'receivable' ? '+' : '-'}
@@ -406,11 +506,32 @@ export const BusinessInvoicesScreen: React.FC = () => {
                           <button
                             type="button"
                             onClick={() => settleInvoiceNow(inv.id)}
-                            className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#0A875D] hover:bg-[#08714D] dark:bg-[#2EE6A6] dark:hover:bg-[#24D396] text-white dark:text-[#062017] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                            className="min-h-[36px] px-3 py-1.5 rounded-xl bg-[#4338CA] hover:bg-[#3730A3] dark:bg-[#6366F1] dark:hover:bg-[#818CF8] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
                           >
                             <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
                             <span>Mark Paid</span>
                           </button>
+                        )}
+
+                        {canManage && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => openEditInvoice(inv)}
+                              aria-label={`Edit invoice ${inv.invoiceNumber}`}
+                              className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-xl border border-[#E6E4DD] dark:border-[#232F46] text-[#64748B] hover:text-[#4338CA] dark:hover:text-[#A5B4FC] cursor-pointer"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setDeleteInvTarget(inv)}
+                              aria-label={`Delete invoice ${inv.invoiceNumber}`}
+                              className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-xl border border-[#E6E4DD] dark:border-[#232F46] text-[#64748B] hover:text-[#BE123C] dark:hover:text-[#FB7185] cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </>
                         )}
                       </div>
                     </li>
@@ -425,18 +546,20 @@ export const BusinessInvoicesScreen: React.FC = () => {
           {showContactForm && (
             <form
               onSubmit={handleSaveContact}
-              className="rounded-2xl bg-white dark:bg-[#15181E] border border-[#0A875D]/40 dark:border-[#2EE6A6]/40 p-5 sm:p-6 space-y-4"
+              className="pace-card rounded-2xl bg-white dark:bg-[#111623] border border-[#4338CA]/40 dark:border-[#6366F1]/40 p-5 sm:p-6 space-y-4"
               noValidate
             >
-              <h2 className="text-base font-semibold">Add Customer or Vendor</h2>
+              <h2 className="text-base font-semibold text-[#0F172A] dark:text-[#F8FAFC]">
+                {editingContact ? `Edit ${editingContact.name}` : 'Add Customer or Vendor'}
+              </h2>
               {cError && (
-                <p role="alert" className="text-xs font-medium text-rose-600 dark:text-rose-400">
+                <p role="alert" className="text-xs font-medium text-[#BE123C] dark:text-[#FB7185]">
                   {cError}
                 </p>
               )}
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                 <div>
-                  <label htmlFor="c-name" className="block text-xs font-medium text-[#4B5563] dark:text-[#9AA3B2] mb-1.5">
+                  <label htmlFor="c-name" className="block text-xs font-medium text-[#475569] dark:text-[#94A3B8] mb-1.5">
                     Organization Name
                   </label>
                   <input
@@ -445,25 +568,25 @@ export const BusinessInvoicesScreen: React.FC = () => {
                     value={cName}
                     onChange={(e) => setCName(e.target.value)}
                     placeholder="Horizon Cloud India"
-                    className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-[#F6F7F9] dark:bg-[#1C2028] border border-[#E4E7EC] dark:border-[#2C323E] text-sm"
+                    className="w-full min-h-[42px] px-3.5 py-2 rounded-xl bg-[#F8F7F4] dark:bg-[#171F30] border border-[#E6E4DD] dark:border-[#232F46] text-sm text-[#0F172A] dark:text-[#F8FAFC]"
                   />
                 </div>
                 <div>
-                  <label htmlFor="c-type" className="block text-xs font-medium text-[#4B5563] dark:text-[#9AA3B2] mb-1.5">
+                  <label htmlFor="c-type" className="block text-xs font-medium text-[#475569] dark:text-[#94A3B8] mb-1.5">
                     Relationship
                   </label>
                   <select
                     id="c-type"
                     value={cType}
                     onChange={(e) => setCType(e.target.value as ContactType)}
-                    className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-[#F6F7F9] dark:bg-[#1C2028] border border-[#E4E7EC] dark:border-[#2C323E] text-sm"
+                    className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-[#F8F7F4] dark:bg-[#171F30] border border-[#E6E4DD] dark:border-[#232F46] text-sm text-[#0F172A] dark:text-[#F8FAFC]"
                   >
                     <option value="customer">Customer</option>
                     <option value="vendor">Vendor</option>
                   </select>
                 </div>
                 <div>
-                  <label htmlFor="c-email" className="block text-xs font-medium text-[#4B5563] dark:text-[#9AA3B2] mb-1.5">
+                  <label htmlFor="c-email" className="block text-xs font-medium text-[#475569] dark:text-[#94A3B8] mb-1.5">
                     Billing Email
                   </label>
                   <input
@@ -472,11 +595,11 @@ export const BusinessInvoicesScreen: React.FC = () => {
                     value={cEmail}
                     onChange={(e) => setCEmail(e.target.value)}
                     placeholder="accounts@company.in"
-                    className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-[#F6F7F9] dark:bg-[#1C2028] border border-[#E4E7EC] dark:border-[#2C323E] text-sm"
+                    className="w-full min-h-[42px] px-3.5 py-2 rounded-xl bg-[#F8F7F4] dark:bg-[#171F30] border border-[#E6E4DD] dark:border-[#232F46] text-sm text-[#0F172A] dark:text-[#F8FAFC]"
                   />
                 </div>
                 <div>
-                  <label htmlFor="c-gstin" className="block text-xs font-medium text-[#4B5563] dark:text-[#9AA3B2] mb-1.5">
+                  <label htmlFor="c-gstin" className="block text-xs font-medium text-[#475569] dark:text-[#94A3B8] mb-1.5">
                     GSTIN (Optional)
                   </label>
                   <input
@@ -485,49 +608,74 @@ export const BusinessInvoicesScreen: React.FC = () => {
                     value={cGstin}
                     onChange={(e) => setCGstin(e.target.value)}
                     placeholder="27AABCM1234F1Z5"
-                    className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-[#F6F7F9] dark:bg-[#1C2028] border border-[#E4E7EC] dark:border-[#2C323E] font-mono text-sm"
+                    className="w-full min-h-[42px] px-3.5 py-2 rounded-xl bg-[#F8F7F4] dark:bg-[#171F30] border border-[#E6E4DD] dark:border-[#232F46] font-mono text-sm text-[#0F172A] dark:text-[#F8FAFC]"
                   />
                 </div>
               </div>
               <div className="flex items-center justify-end gap-3">
                 <button
                   type="button"
-                  onClick={() => setShowContactForm(false)}
-                  className="min-h-[44px] px-4 py-2 rounded-xl border border-[#E4E7EC] dark:border-[#2C323E] text-sm font-medium cursor-pointer"
+                  onClick={() => {
+                    setShowContactForm(false);
+                    setEditingContact(null);
+                  }}
+                  className="min-h-[42px] px-4 py-2 rounded-xl border border-[#E6E4DD] dark:border-[#232F46] text-sm font-medium cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="min-h-[44px] px-5 py-2 rounded-xl bg-[#0A875D] hover:bg-[#08714D] dark:bg-[#2EE6A6] dark:hover:bg-[#24D396] text-white dark:text-[#062017] text-sm font-semibold cursor-pointer"
+                  className="min-h-[42px] px-5 py-2 rounded-xl bg-[#4338CA] hover:bg-[#3730A3] dark:bg-[#6366F1] dark:hover:bg-[#818CF8] text-white text-sm font-semibold cursor-pointer"
                 >
-                  Save Contact
+                  {editingContact ? 'Update Contact' : 'Save Contact'}
                 </button>
               </div>
             </form>
           )}
 
-          <section className="rounded-2xl bg-white dark:bg-[#15181E] border border-[#E4E7EC] dark:border-[#252A34] overflow-hidden">
-            <ul className="divide-y divide-[#E4E7EC] dark:divide-[#252A34]">
+          <section className="pace-card rounded-2xl bg-white dark:bg-[#111623] border border-[#E6E4DD] dark:border-[#1E293B] overflow-hidden">
+            <ul className="divide-y divide-[#E6E4DD] dark:divide-[#1E293B]">
               {biz.contacts.map((c) => (
                 <li key={c.id} className="px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <div className="flex items-start gap-3">
-                    <Building className="w-4 h-4 mt-1 text-[#6B7280] dark:text-[#848E9F] shrink-0" aria-hidden="true" />
+                    <Building className="w-4 h-4 mt-1 text-[#64748B] dark:text-[#94A3B8] shrink-0" aria-hidden="true" />
                     <div>
-                      <div className="text-sm font-semibold">
+                      <div className="text-sm font-semibold text-[#0F172A] dark:text-[#F8FAFC]">
                         {c.name}{' '}
-                        <span className="text-xs font-medium capitalize text-[#0A875D] dark:text-[#2EE6A6]">
+                        <span className="text-xs font-medium capitalize text-[#4338CA] dark:text-[#A5B4FC]">
                           · {c.type}
                         </span>
                       </div>
-                      <div className="text-xs text-[#6B7280] dark:text-[#848E9F]">{c.email}</div>
+                      <div className="text-xs text-[#64748B] dark:text-[#94A3B8]">{c.email}</div>
                     </div>
                   </div>
-                  {c.gstin && (
-                    <div className="font-mono text-xs text-[#6B7280] dark:text-[#848E9F]">
-                      GSTIN: {c.gstin}
-                    </div>
-                  )}
+                  <div className="flex items-center gap-2">
+                    {c.gstin && (
+                      <div className="font-mono text-xs text-[#64748B] dark:text-[#94A3B8] mr-1">
+                        GSTIN: {c.gstin}
+                      </div>
+                    )}
+                    {canManage && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => openEditContact(c)}
+                          aria-label={`Edit contact ${c.name}`}
+                          className="min-w-[34px] min-h-[34px] flex items-center justify-center rounded-lg border border-[#E6E4DD] dark:border-[#232F46] text-[#64748B] hover:text-[#4338CA] dark:hover:text-[#A5B4FC] cursor-pointer"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDeleteContactTarget(c)}
+                          aria-label={`Delete contact ${c.name}`}
+                          className="min-w-[34px] min-h-[34px] flex items-center justify-center rounded-lg border border-[#E6E4DD] dark:border-[#232F46] text-[#64748B] hover:text-[#BE123C] dark:hover:text-[#FB7185] cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </>
+                    )}
+                  </div>
                 </li>
               ))}
             </ul>
@@ -536,10 +684,44 @@ export const BusinessInvoicesScreen: React.FC = () => {
       )}
 
       {!canManage && (
-        <p className="text-xs text-[#6B7280] dark:text-[#848E9F]">
+        <p className="text-xs text-[#64748B] dark:text-[#94A3B8]">
           Signed in as {activeActor ? ROLE_LABELS[activeActor.role] : 'Viewer'} (read-only for invoices). Switch active user on Business Overview or Approvals to create or settle invoices.
         </p>
       )}
+
+      <ConfirmDialog
+        open={deleteInvTarget !== null}
+        title="Delete invoice?"
+        body={
+          deleteInvTarget
+            ? `Remove invoice ${deleteInvTarget.invoiceNumber} for ${deleteInvTarget.contactName}?`
+            : ''
+        }
+        confirmLabel="Delete"
+        destructive
+        onCancel={() => setDeleteInvTarget(null)}
+        onConfirm={() => {
+          if (deleteInvTarget) deleteInvoice(deleteInvTarget.id);
+          setDeleteInvTarget(null);
+        }}
+      />
+
+      <ConfirmDialog
+        open={deleteContactTarget !== null}
+        title="Delete contact?"
+        body={
+          deleteContactTarget
+            ? `Remove "${deleteContactTarget.name}" from your business directory?`
+            : ''
+        }
+        confirmLabel="Delete"
+        destructive
+        onCancel={() => setDeleteContactTarget(null)}
+        onConfirm={() => {
+          if (deleteContactTarget) deleteContact(deleteContactTarget.id);
+          setDeleteContactTarget(null);
+        }}
+      />
     </div>
   );
 };

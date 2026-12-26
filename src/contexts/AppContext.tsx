@@ -56,7 +56,15 @@ import {
   deriveWorkspaceNotifications,
   type DerivedNotification,
 } from '../domain/notifications';
-import { mergeDemoDataset } from '../domain/demo';
+import {
+  buildScenarioDataset,
+  mergeDemoDataset,
+  type DemoScenarioPreset,
+} from '../domain/demo';
+import {
+  calculateFinancialHealthScore,
+  type FinancialHealthSummary,
+} from '../domain/smartParser';
 import {
   createEmptyState,
   createInitialDemoState,
@@ -82,6 +90,18 @@ export interface StorageAlertState {
 
 export type AppViewMode = 'landing' | 'workspace';
 
+export interface DemoChecklistState {
+  safeToSpend: boolean;
+  forecast: boolean;
+  markPaid: boolean;
+  carryOver: boolean;
+  timeTravel: boolean;
+  csvOrRbac: boolean;
+}
+
+export type QuickAddPrefill = Partial<Omit<Transaction, 'id'>>;
+export type SubscriptionPrefill = Partial<Omit<Subscription, 'id' | 'paidRenewalDates' | 'billingDay'>>;
+
 interface AppContextValue {
   state: PaceState;
   today: string;
@@ -96,6 +116,7 @@ interface AppContextValue {
   setActiveScreen: (screen: NavScreen) => void;
   transactionCategoryPreset: ExpenseCategory | null;
   navigateToTransactionsFiltered: (category: ExpenseCategory | null) => void;
+  clearTransactionCategoryPreset: () => void;
 
   // Derived domain models (scoped to active workspace!)
   scopedTransactions: Transaction[];
@@ -104,6 +125,7 @@ interface AppContextValue {
   forecast: MonthEndForecast;
   budgetsSummary: AllBudgetsSummary;
   analytics: AnalyticsSummary;
+  healthSummary: FinancialHealthSummary;
   monthlyBurnPaise: number;
   yearlyCommitmentPaise: number;
   upcomingRenewals: Array<{ subscription: Subscription; info: SubscriptionRenewalInfo }>;
@@ -115,12 +137,14 @@ interface AppContextValue {
   // Modals & Drawers
   quickAddOpen: boolean;
   editingTransaction: Transaction | null;
-  openQuickAdd: (tx?: Transaction | null) => void;
+  quickAddPrefill: QuickAddPrefill | null;
+  openQuickAdd: (tx?: Transaction | null, prefill?: QuickAddPrefill | null) => void;
   closeQuickAdd: () => void;
 
   subscriptionModalOpen: boolean;
   editingSubscription: Subscription | null;
-  openSubscriptionModal: (sub?: Subscription | null) => void;
+  subscriptionPrefill: SubscriptionPrefill | null;
+  openSubscriptionModal: (sub?: Subscription | null, prefill?: SubscriptionPrefill | null) => void;
   closeSubscriptionModal: () => void;
 
   csvModalOpen: boolean;
@@ -131,14 +155,36 @@ interface AppContextValue {
   openSearchModal: () => void;
   closeSearchModal: () => void;
 
+  affordabilityOpen: boolean;
+  openAffordability: () => void;
+  closeAffordability: () => void;
+
   notificationsOpen: boolean;
   setNotificationsOpen: (open: boolean) => void;
   dismissNotification: (id: string) => void;
   clearAllNotifications: () => void;
 
+  // v3.0 Interactive UX: Privacy Blur, Cautious Toggle, Guided Tour & Demo Hub
+  privacyBlur: boolean;
+  togglePrivacyBlur: () => void;
+  cautiousMode: boolean;
+  setCautiousMode: (v: boolean) => void;
+  tourOpen: boolean;
+  tourStep: number;
+  tourAutoPlay: boolean;
+  startTour: (autoPlay?: boolean) => void;
+  closeTour: () => void;
+  setTourStep: (step: number) => void;
+  setTourAutoPlay: (autoPlay: boolean) => void;
+  checklist: DemoChecklistState;
+  markChecklistItem: (key: keyof DemoChecklistState) => void;
+  applyScenarioPreset: (preset: DemoScenarioPreset, enterApp?: boolean) => void;
+
   // Transactions
   saveTransaction: (txInput: Omit<Transaction, 'id'>, existingId?: string) => void;
   deleteTransaction: (id: string) => void;
+  bulkDeleteTransactions: (ids: string[]) => void;
+  bulkUpdateTransactionCategory: (ids: string[], category: ExpenseCategory) => void;
   importTransactions: (newTxs: Transaction[]) => void;
 
   // Subscriptions
@@ -187,10 +233,13 @@ interface AppContextValue {
   }) => void;
   reviewExpenseRequest: (requestId: string, decision: 'approved' | 'rejected', comment: string) => boolean;
   saveInvoice: (invInput: Omit<Invoice, 'id'>, existingId?: string) => void;
+  deleteInvoice: (invoiceId: string) => void;
   settleInvoiceNow: (invoiceId: string) => boolean;
   saveContact: (contactInput: Omit<ContactRecord, 'id'>, existingId?: string) => void;
+  deleteContact: (contactId: string) => void;
   addTeamMember: (input: { name: string; email: string; role: BusinessRole; department: string }) => void;
   updateTeamMemberRole: (memberId: string, role: BusinessRole) => void;
+  removeTeamMember: (memberId: string) => void;
 
   // Entitlements / Onboarding / Preferences
   setPlanPreview: (planId: PlanId) => void;
@@ -229,18 +278,42 @@ function generateId(prefix: string): string {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
+function getNowISTIso(dateStr: string): string {
+  try {
+    const parts = new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Asia/Kolkata',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: false,
+    }).formatToParts(new Date());
+    const hh = parts.find((p) => p.type === 'hour')?.value ?? '12';
+    const mm = parts.find((p) => p.type === 'minute')?.value ?? '00';
+    const ss = parts.find((p) => p.type === 'second')?.value ?? '00';
+    return `${dateStr}T${hh}:${mm}:${ss}+05:30`;
+  } catch {
+    return `${dateStr}T12:00:00+05:30`;
+  }
+}
+
 function getSystemPrefersDark(): boolean {
-  if (typeof window === 'undefined' || !window.matchMedia) return true;
+  if (typeof window === 'undefined' || !window.matchMedia) return false;
   return window.matchMedia('(prefers-color-scheme: dark)').matches;
 }
 
 function getInitialAppView(): AppViewMode {
   if (typeof window === 'undefined') return 'workspace';
   const params = new URLSearchParams(window.location.search);
-  if (params.get('autostart') === '1' || params.get('app') === '1') {
+  if (params.get('autostart') === '1' || params.get('app') === '1' || params.get('tour') === '1') {
     return 'workspace';
   }
   return 'landing';
+}
+
+function getInitialTourOpen(): boolean {
+  if (typeof window === 'undefined') return false;
+  const params = new URLSearchParams(window.location.search);
+  return params.get('tour') === '1';
 }
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -283,13 +356,31 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     useState<ExpenseCategory | null>(null);
   const [quickAddOpen, setQuickAddOpen] = useState(false);
   const [editingTransaction, setEditingTransaction] = useState<Transaction | null>(null);
+  const [quickAddPrefill, setQuickAddPrefill] = useState<QuickAddPrefill | null>(null);
   const [subscriptionModalOpen, setSubscriptionModalOpen] = useState(false);
   const [editingSubscription, setEditingSubscription] = useState<Subscription | null>(null);
+  const [subscriptionPrefill, setSubscriptionPrefill] = useState<SubscriptionPrefill | null>(null);
   const [csvModalOpen, setCsvModalOpen] = useState(false);
   const [searchModalOpen, setSearchModalOpen] = useState(false);
+  const [affordabilityOpen, setAffordabilityOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [systemDark, setSystemDark] = useState<boolean>(() => getSystemPrefersDark());
+
+  // v3.0 Interactive UX states
+  const [privacyBlur, setPrivacyBlur] = useState(false);
+  const [cautiousMode, setCautiousMode] = useState(false);
+  const [tourOpen, setTourOpen] = useState<boolean>(() => getInitialTourOpen());
+  const [tourStep, setTourStep] = useState(0);
+  const [tourAutoPlay, setTourAutoPlay] = useState(false);
+  const [checklist, setChecklist] = useState<DemoChecklistState>({
+    safeToSpend: false,
+    forecast: false,
+    markPaid: false,
+    carryOver: false,
+    timeTravel: false,
+    csvOrRbac: false,
+  });
 
   const toastTimersRef = useRef<Map<string, number>>(new Map());
   const lang = state.preferences.language;
@@ -301,6 +392,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [lang]
   );
 
+  const markChecklistItem = useCallback((key: keyof DemoChecklistState) => {
+    setChecklist((prev) => (prev[key] ? prev : { ...prev, [key]: true }));
+  }, []);
+
   const dismissToast = useCallback((id: string) => {
     const timer = toastTimersRef.current.get(id);
     if (timer) {
@@ -310,15 +405,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setToasts((prev) => prev.filter((item) => item.id !== id));
   }, []);
 
+  // Stack up to 3 toasts so active Undo toasts are never silently overwritten
   const pushToast = useCallback(
     (toast: Omit<ToastItem, 'id'>) => {
-      for (const timer of toastTimersRef.current.values()) {
-        window.clearTimeout(timer);
-      }
-      toastTimersRef.current.clear();
-
       const id = generateId('toast');
-      setToasts([{ ...toast, id }]);
+      setToasts((prev) => {
+        const next = [...prev, { ...toast, id }];
+        if (next.length > 3) {
+          const evicted = next.shift();
+          if (evicted) {
+            const oldTimer = toastTimersRef.current.get(evicted.id);
+            if (oldTimer) {
+              window.clearTimeout(oldTimer);
+              toastTimersRef.current.delete(evicted.id);
+            }
+          }
+        }
+        return next;
+      });
       const duration = toast.onAction ? 6500 : 3500;
       const timer = window.setTimeout(() => {
         dismissToast(id);
@@ -369,9 +473,34 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     root.setAttribute('data-font-size', state.preferences.fontSize);
     root.setAttribute('lang', state.preferences.language);
-  }, [resolvedTheme, state.preferences.fontSize, state.preferences.language]);
+    root.setAttribute('data-privacy-blur', String(privacyBlur));
+  }, [resolvedTheme, state.preferences.fontSize, state.preferences.language, privacyBlur]);
 
-  // Global keyboard shortcuts: N for Quick Add, Cmd/Ctrl+K for Global Search
+  // Auto-mark checklist items on navigation to key screens
+  useEffect(() => {
+    if (appView !== 'workspace') return;
+    if (activeScreen === 'overview') {
+      markChecklistItem('safeToSpend');
+      markChecklistItem('forecast');
+    } else if (activeScreen === 'budgets') {
+      markChecklistItem('carryOver');
+    } else if (activeScreen === 'business_approvals') {
+      markChecklistItem('csvOrRbac');
+    }
+  }, [appView, activeScreen, markChecklistItem]);
+
+  const togglePrivacyBlur = useCallback(() => {
+    setPrivacyBlur((prev) => {
+      const next = !prev;
+      pushToast({
+        message: next ? t('privacyBlurOn') : t('privacyBlurOff'),
+        tone: 'info',
+      });
+      return next;
+    });
+  }, [pushToast, t]);
+
+  // Global keyboard shortcuts: N for Quick Add, Cmd/Ctrl+K for Command Palette, Shift+P for Privacy Blur
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (appView !== 'workspace') return;
@@ -382,31 +511,36 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return;
       }
 
-      if (e.metaKey || e.ctrlKey || e.altKey) return;
-      if (e.key !== 'n' && e.key !== 'N') return;
-
       const target = e.target as HTMLElement | null;
-      if (target) {
-        const tag = target.tagName;
-        if (
-          tag === 'INPUT' ||
-          tag === 'TEXTAREA' ||
-          tag === 'SELECT' ||
-          target.isContentEditable
-        ) {
-          return;
+      const isTyping =
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable);
+
+      if (e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === 'p') {
+        if (!isTyping) {
+          e.preventDefault();
+          togglePrivacyBlur();
         }
+        return;
       }
-      if (quickAddOpen || subscriptionModalOpen || csvModalOpen || searchModalOpen) return;
+
+      if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+      if (e.key !== 'n' && e.key !== 'N') return;
+      if (isTyping) return;
+      if (quickAddOpen || subscriptionModalOpen || csvModalOpen || searchModalOpen || affordabilityOpen) return;
 
       e.preventDefault();
       setEditingTransaction(null);
+      setQuickAddPrefill(null);
       setQuickAddOpen(true);
     };
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [appView, quickAddOpen, subscriptionModalOpen, csvModalOpen, searchModalOpen]);
+  }, [appView, quickAddOpen, subscriptionModalOpen, csvModalOpen, searchModalOpen, affordabilityOpen, togglePrivacyBlur]);
 
   const today = useMemo(() => {
     if (
@@ -446,6 +580,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         scopedTransactions,
         activeSubsForWorkspace,
         activeBudgets,
+        today,
         today
       ),
     [scopedTransactions, activeSubsForWorkspace, activeBudgets, today]
@@ -463,13 +598,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
 
   const budgetsSummary = useMemo(
-    () => evaluateAllBudgets(scopedTransactions, activeBudgets, currentMonthKey),
-    [scopedTransactions, activeBudgets, currentMonthKey]
+    () => evaluateAllBudgets(scopedTransactions, activeBudgets, currentMonthKey, today),
+    [scopedTransactions, activeBudgets, currentMonthKey, today]
   );
 
   const analytics = useMemo(
-    () => calculateAnalytics(scopedTransactions, today, 6),
+    () => calculateAnalytics(scopedTransactions, today, 6, today),
     [scopedTransactions, today]
+  );
+
+  const healthSummary = useMemo(
+    () =>
+      calculateFinancialHealthScore({
+        transactions: scopedTransactions,
+        subscriptions: activeSubsForWorkspace,
+        budgets: activeBudgets,
+        today,
+      }),
+    [scopedTransactions, activeSubsForWorkspace, activeBudgets, today]
   );
 
   const monthlyBurnPaise = useMemo(
@@ -532,30 +678,108 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     []
   );
 
+  const startTour = useCallback((autoPlay = false) => {
+    setAppView('workspace');
+    setState((prev) => ({ ...prev, workspaceMode: 'personal' }));
+    setActiveScreen('overview');
+    setTourStep(0);
+    setTourAutoPlay(autoPlay);
+    setTourOpen(true);
+  }, []);
+
+  const closeTour = useCallback(() => {
+    setTourOpen(false);
+    setTourAutoPlay(false);
+    try {
+      window.localStorage.setItem('pace_tour_completed', 'true');
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  const applyScenarioPreset = useCallback(
+    (preset: DemoScenarioPreset, enterApp = true) => {
+      setPersistenceLocked(false);
+      const liveDate = state.preferences.todayOverride ?? getTodayIST();
+      const dataset = buildScenarioDataset(preset, liveDate);
+      const nextWorkspace: WorkspaceMode =
+        preset === 'business_approvals' ? 'business' : 'personal';
+
+      setState((prev) => ({
+        ...prev,
+        transactions: dataset.transactions,
+        subscriptions: dataset.subscriptions,
+        budgets: dataset.budgets,
+        accounts: dataset.accounts,
+        savingsGoals: dataset.savingsGoals,
+        bills: dataset.bills,
+        business: dataset.business,
+        workspaceMode: nextWorkspace,
+        dismissedNotificationIds: [],
+        initializedDemo: true,
+      }));
+
+      if (enterApp) {
+        setAppView('workspace');
+        if (preset === 'business_approvals') {
+          setActiveScreen('business_approvals');
+        } else if (preset === 'renewal_storm') {
+          setActiveScreen('subscriptions');
+        } else {
+          setActiveScreen('overview');
+        }
+      }
+
+      const labels: Record<DemoScenarioPreset, string> = {
+        healthy: 'Loaded Healthy Month scenario.',
+        overspend: 'Loaded Overspend Crisis scenario — early warnings active!',
+        renewal_storm: 'Loaded Renewal Storm scenario — 5+ urgent renewals due!',
+        empty: 'Switched to Empty State — ready for fresh entries.',
+        business_approvals: 'Loaded Business Approvals & RBAC scenario.',
+      };
+      pushToast({ message: labels[preset], tone: preset === 'overspend' ? 'warning' : 'success' });
+    },
+    [state.preferences.todayOverride, pushToast]
+  );
+
   const navigateToTransactionsFiltered = useCallback((category: ExpenseCategory | null) => {
     setTransactionCategoryPreset(category);
     setActiveScreen('transactions');
   }, []);
 
-  // Modal controls
-  const openQuickAdd = useCallback((tx: Transaction | null = null) => {
-    setEditingTransaction(tx);
-    setQuickAddOpen(true);
+  const clearTransactionCategoryPreset = useCallback(() => {
+    setTransactionCategoryPreset(null);
   }, []);
+
+  // Modal controls
+  const openQuickAdd = useCallback(
+    (tx: Transaction | null = null, prefill: QuickAddPrefill | null = null) => {
+      setEditingTransaction(tx);
+      setQuickAddPrefill(prefill);
+      setQuickAddOpen(true);
+    },
+    []
+  );
 
   const closeQuickAdd = useCallback(() => {
     setQuickAddOpen(false);
     setEditingTransaction(null);
+    setQuickAddPrefill(null);
   }, []);
 
-  const openSubscriptionModal = useCallback((sub: Subscription | null = null) => {
-    setEditingSubscription(sub);
-    setSubscriptionModalOpen(true);
-  }, []);
+  const openSubscriptionModal = useCallback(
+    (sub: Subscription | null = null, prefill: SubscriptionPrefill | null = null) => {
+      setEditingSubscription(sub);
+      setSubscriptionPrefill(prefill);
+      setSubscriptionModalOpen(true);
+    },
+    []
+  );
 
   const closeSubscriptionModal = useCallback(() => {
     setSubscriptionModalOpen(false);
     setEditingSubscription(null);
+    setSubscriptionPrefill(null);
   }, []);
 
   const dismissNotification = useCallback((id: string) => {
@@ -577,7 +801,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }));
   }, [notifications]);
 
-  // Transaction CRUD + Undo
+  // Transaction CRUD + Undo (reverts linked subscriptions, bills, invoices & expense requests cleanly!)
   const saveTransaction = useCallback(
     (txInput: Omit<Transaction, 'id'>, existingId?: string) => {
       setState((prev) => {
@@ -610,10 +834,56 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const target = state.transactions.find((item) => item.id === id);
       if (!target) return;
 
+      // Capture snapshots of linked records for exact Undo restoration
+      const linkedBillSnap = target.linkedBillId
+        ? state.bills.find((b) => b.id === target.linkedBillId)
+        : undefined;
+      const linkedInvoiceSnap = target.linkedInvoiceId
+        ? state.business.invoices.find((inv) => inv.id === target.linkedInvoiceId)
+        : undefined;
+      const linkedReqSnap = target.linkedExpenseRequestId
+        ? state.business.expenseRequests.find((r) => r.id === target.linkedExpenseRequestId)
+        : undefined;
+
       setState((prev) => ({
         ...prev,
         transactions: prev.transactions.filter((item) => item.id !== id),
         subscriptions: revertSubscriptionOnExpenseDelete(prev.subscriptions, target),
+        bills: target.linkedBillId
+          ? prev.bills.map((b) =>
+              b.id === target.linkedBillId
+                ? { ...b, status: 'unpaid', paidDate: undefined, linkedTransactionId: undefined }
+                : b
+            )
+          : prev.bills,
+        business: {
+          ...prev.business,
+          invoices: target.linkedInvoiceId
+            ? prev.business.invoices.map((inv) =>
+                inv.id === target.linkedInvoiceId
+                  ? {
+                      ...inv,
+                      status: inv.dueDate < today ? 'overdue' : 'sent',
+                      paidDate: undefined,
+                      linkedTransactionId: undefined,
+                    }
+                  : inv
+              )
+            : prev.business.invoices,
+          expenseRequests: target.linkedExpenseRequestId
+            ? prev.business.expenseRequests.map((req) =>
+                req.id === target.linkedExpenseRequestId
+                  ? {
+                      ...req,
+                      status: 'pending',
+                      reviewedByMemberId: undefined,
+                      reviewedDate: undefined,
+                      linkedTransactionId: undefined,
+                    }
+                  : req
+              )
+            : prev.business.expenseRequests,
+        },
       }));
 
       pushToast({
@@ -627,25 +897,113 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               ...prev,
               transactions: [target, ...prev.transactions],
               subscriptions: reapplySubscriptionOnExpenseRestore(prev.subscriptions, target),
+              bills: linkedBillSnap
+                ? prev.bills.map((b) => (b.id === linkedBillSnap.id ? linkedBillSnap : b))
+                : prev.bills,
+              business: {
+                ...prev.business,
+                invoices: linkedInvoiceSnap
+                  ? prev.business.invoices.map((inv) =>
+                      inv.id === linkedInvoiceSnap.id ? linkedInvoiceSnap : inv
+                    )
+                  : prev.business.invoices,
+                expenseRequests: linkedReqSnap
+                  ? prev.business.expenseRequests.map((req) =>
+                      req.id === linkedReqSnap.id ? linkedReqSnap : req
+                    )
+                  : prev.business.expenseRequests,
+              },
             };
           });
           pushToast({ message: t('transactionRestoredToast'), tone: 'success' });
         },
       });
     },
-    [state.transactions, pushToast, t]
+    [state.transactions, state.bills, state.business.invoices, state.business.expenseRequests, today, pushToast, t]
   );
 
-  const importTransactions = useCallback((newTxs: Transaction[]) => {
-    if (newTxs.length === 0) return;
-    setState((prev) => ({
-      ...prev,
-      transactions: [
-        ...newTxs.map((tx) => ({ ...tx, workspace: tx.workspace ?? prev.workspaceMode })),
-        ...prev.transactions,
-      ],
-    }));
-  }, []);
+  const bulkDeleteTransactions = useCallback(
+    (ids: string[]) => {
+      if (ids.length === 0) return;
+      const idSet = new Set(ids);
+      const removed = state.transactions.filter((tx) => idSet.has(tx.id));
+      if (removed.length === 0) return;
+
+      const prevSubsSnap = state.subscriptions;
+      const prevBillsSnap = state.bills;
+
+      setState((prev) => {
+        let nextSubs = prev.subscriptions;
+        const linkedBillIds = new Set<string>();
+        for (const tx of removed) {
+          nextSubs = revertSubscriptionOnExpenseDelete(nextSubs, tx);
+          if (tx.linkedBillId) linkedBillIds.add(tx.linkedBillId);
+        }
+        return {
+          ...prev,
+          transactions: prev.transactions.filter((tx) => !idSet.has(tx.id)),
+          subscriptions: nextSubs,
+          bills:
+            linkedBillIds.size > 0
+              ? prev.bills.map((b) =>
+                  linkedBillIds.has(b.id)
+                    ? { ...b, status: 'unpaid', paidDate: undefined, linkedTransactionId: undefined }
+                    : b
+                )
+              : prev.bills,
+        };
+      });
+
+      pushToast({
+        message: `Deleted ${removed.length} transactions.`,
+        tone: 'info',
+        actionLabel: t('undo'),
+        onAction: () => {
+          setState((prev) => ({
+            ...prev,
+            transactions: [...removed, ...prev.transactions],
+            subscriptions: prevSubsSnap,
+            bills: prevBillsSnap,
+          }));
+          pushToast({ message: `Restored ${removed.length} transactions.`, tone: 'success' });
+        },
+      });
+    },
+    [state.transactions, state.subscriptions, state.bills, pushToast, t]
+  );
+
+  const bulkUpdateTransactionCategory = useCallback(
+    (ids: string[], category: ExpenseCategory) => {
+      if (ids.length === 0) return;
+      const idSet = new Set(ids);
+      setState((prev) => ({
+        ...prev,
+        transactions: prev.transactions.map((tx) =>
+          idSet.has(tx.id) && tx.type === 'expense' ? { ...tx, category } : tx
+        ),
+      }));
+      pushToast({
+        message: `Updated category to ${category} for selected expenses.`,
+        tone: 'success',
+      });
+    },
+    [pushToast]
+  );
+
+  const importTransactions = useCallback(
+    (newTxs: Transaction[]) => {
+      if (newTxs.length === 0) return;
+      setState((prev) => ({
+        ...prev,
+        transactions: [
+          ...newTxs.map((tx) => ({ ...tx, workspace: tx.workspace ?? prev.workspaceMode })),
+          ...prev.transactions,
+        ],
+      }));
+      markChecklistItem('csvOrRbac');
+    },
+    [markChecklistItem]
+  );
 
   // Subscription CRUD + Pause/Resume + Mark Paid
   const saveSubscription = useCallback(
@@ -733,10 +1091,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const target = state.subscriptions.find((s) => s.id === id);
       if (!target) return false;
 
+      const personalTxs = state.transactions.filter(
+        (tx) => (tx.workspace ?? 'personal') === 'personal'
+      );
       const result = markSubscriptionPaid(
         target,
         today,
-        state.transactions,
+        personalTxs,
         generateId('tx-sub')
       );
 
@@ -759,13 +1120,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         transactions: [linkedTx, ...prev.transactions],
       }));
 
+      markChecklistItem('markPaid');
       pushToast({
         message: t('subscriptionMarkedPaidToast', { name: target.name }),
         tone: 'success',
       });
       return true;
     },
-    [state.subscriptions, state.transactions, state.accounts, today, pushToast, t]
+    [state.subscriptions, state.transactions, state.accounts, today, pushToast, t, markChecklistItem]
   );
 
   // Budgets (updates active workspace budget)
@@ -776,9 +1138,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           ? { ...prev, budgets }
           : { ...prev, business: { ...prev.business, budgets } }
       );
+      markChecklistItem('carryOver');
       pushToast({ message: t('budgetsSavedToast'), tone: 'success' });
     },
-    [pushToast, t]
+    [pushToast, t, markChecklistItem]
   );
 
   // Accounts & Transfers
@@ -803,13 +1166,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [pushToast]
   );
 
+  // Unlink deleted accountId / transferToAccountId references on transactions cleanly
   const deleteAccount = useCallback(
     (id: string) => {
       setState((prev) => ({
         ...prev,
         accounts: prev.accounts.filter((a) => a.id !== id),
+        transactions: prev.transactions.map((tx) => {
+          if (tx.accountId !== id && tx.transferToAccountId !== id) return tx;
+          return {
+            ...tx,
+            accountId: tx.accountId === id ? undefined : tx.accountId,
+            transferToAccountId:
+              tx.transferToAccountId === id ? undefined : tx.transferToAccountId,
+          };
+        }),
       }));
-      pushToast({ message: 'Account removed.', tone: 'info' });
+      pushToast({ message: 'Account removed and transaction links cleaned.', tone: 'info' });
     },
     [pushToast]
   );
@@ -1033,7 +1406,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           auditLog: [
             {
               id: generateId('audit'),
-              timestampIso: `${today}T12:00:00+05:30`,
+              timestampIso: getNowISTIso(today),
               actorName: actor.name,
               actorRole: actor.role,
               workspace: 'business',
@@ -1079,6 +1452,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return false;
       }
 
+      const auditWithRealTime = {
+        ...result.auditEvent,
+        timestampIso: getNowISTIso(today),
+      };
+
       setState((prev) => ({
         ...prev,
         transactions: result.createdTransaction
@@ -1089,10 +1467,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           expenseRequests: prev.business.expenseRequests.map((r) =>
             r.id === requestId ? result.updatedRequest! : r
           ),
-          auditLog: [result.auditEvent!, ...prev.business.auditLog],
+          auditLog: [auditWithRealTime, ...prev.business.auditLog],
         },
       }));
 
+      markChecklistItem('csvOrRbac');
       pushToast({
         message:
           decision === 'approved'
@@ -1109,6 +1488,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       state.accounts,
       today,
       pushToast,
+      markChecklistItem,
     ]
   );
 
@@ -1136,7 +1516,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               ? [
                   {
                     id: generateId('audit'),
-                    timestampIso: `${today}T12:00:00+05:30`,
+                    timestampIso: getNowISTIso(today),
                     actorName: actor.name,
                     actorRole: actor.role,
                     workspace: 'business',
@@ -1154,6 +1534,43 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       pushToast({ message: 'Invoice saved.', tone: 'success' });
     },
     [state.business.teamMembers, state.business.activeActorMemberId, today, pushToast]
+  );
+
+  const deleteInvoice = useCallback(
+    (invoiceId: string) => {
+      const target = state.business.invoices.find((i) => i.id === invoiceId);
+      const actor =
+        state.business.teamMembers.find(
+          (m) => m.id === state.business.activeActorMemberId
+        ) ?? state.business.teamMembers[0];
+      if (!target) return;
+
+      setState((prev) => ({
+        ...prev,
+        business: {
+          ...prev.business,
+          invoices: prev.business.invoices.filter((i) => i.id !== invoiceId),
+          auditLog: actor
+            ? [
+                {
+                  id: generateId('audit'),
+                  timestampIso: getNowISTIso(today),
+                  actorName: actor.name,
+                  actorRole: actor.role,
+                  workspace: 'business',
+                  action: 'invoice.deleted',
+                  targetType: 'invoice',
+                  targetId: invoiceId,
+                  summary: `Removed invoice ${target.invoiceNumber} (${target.contactName})`,
+                },
+                ...prev.business.auditLog,
+              ]
+            : prev.business.auditLog,
+        },
+      }));
+      pushToast({ message: `Invoice ${target.invoiceNumber} removed.`, tone: 'info' });
+    },
+    [state.business.invoices, state.business.teamMembers, state.business.activeActorMemberId, today, pushToast]
   );
 
   const settleInvoiceNow = useCallback(
@@ -1179,6 +1596,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return false;
       }
 
+      const auditWithRealTime = {
+        ...res.auditEvent,
+        timestampIso: getNowISTIso(today),
+      };
+
       setState((prev) => ({
         ...prev,
         transactions: [res.createdTransaction!, ...prev.transactions],
@@ -1187,7 +1609,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           invoices: prev.business.invoices.map((i) =>
             i.id === invoiceId ? res.updatedInvoice! : i
           ),
-          auditLog: [res.auditEvent!, ...prev.business.auditLog],
+          auditLog: [auditWithRealTime, ...prev.business.auditLog],
         },
       }));
       pushToast({ message: `Invoice ${invoice.invoiceNumber} settled.`, tone: 'success' });
@@ -1221,6 +1643,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [pushToast]
   );
 
+  const deleteContact = useCallback(
+    (contactId: string) => {
+      setState((prev) => ({
+        ...prev,
+        business: {
+          ...prev.business,
+          contacts: prev.business.contacts.filter((c) => c.id !== contactId),
+        },
+      }));
+      pushToast({ message: 'Contact removed.', tone: 'info' });
+    },
+    [pushToast]
+  );
+
   const addTeamMember = useCallback(
     (input: { name: string; email: string; role: BusinessRole; department: string }) => {
       const actor =
@@ -1248,7 +1684,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             ? [
                 {
                   id: generateId('audit'),
-                  timestampIso: `${today}T12:00:00+05:30`,
+                  timestampIso: getNowISTIso(today),
                   actorName: actor.name,
                   actorRole: actor.role,
                   workspace: 'business',
@@ -1285,7 +1721,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               ? [
                   {
                     id: generateId('audit'),
-                    timestampIso: `${today}T12:00:00+05:30`,
+                    timestampIso: getNowISTIso(today),
                     actorName: actor.name,
                     actorRole: actor.role,
                     workspace: 'business',
@@ -1302,6 +1738,46 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       pushToast({ message: 'Member role updated.', tone: 'success' });
     },
     [state.business.teamMembers, state.business.activeActorMemberId, today, pushToast]
+  );
+
+  const removeTeamMember = useCallback(
+    (memberId: string) => {
+      if (memberId === state.business.activeActorMemberId) {
+        pushToast({ message: 'Switch active actor before removing this member.', tone: 'error' });
+        return;
+      }
+      const target = state.business.teamMembers.find((m) => m.id === memberId);
+      const actor = state.business.teamMembers.find(
+        (m) => m.id === state.business.activeActorMemberId
+      );
+      if (!target) return;
+
+      setState((prev) => ({
+        ...prev,
+        business: {
+          ...prev.business,
+          teamMembers: prev.business.teamMembers.filter((m) => m.id !== memberId),
+          auditLog: actor
+            ? [
+                {
+                  id: generateId('audit'),
+                  timestampIso: getNowISTIso(today),
+                  actorName: actor.name,
+                  actorRole: actor.role,
+                  workspace: 'business',
+                  action: 'team.member_removed',
+                  targetType: 'team',
+                  targetId: memberId,
+                  summary: `Removed ${target.name} (${target.role}) from workspace`,
+                },
+                ...prev.business.auditLog,
+              ]
+            : prev.business.auditLog,
+        },
+      }));
+      pushToast({ message: `${target.name} removed from team.`, tone: 'info' });
+    },
+    [state.business.activeActorMemberId, state.business.teamMembers, today, pushToast]
   );
 
   // Entitlements / Onboarding / Preferences
@@ -1365,10 +1841,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setState((prev) => ({ ...prev, preferences: { ...prev.preferences, language } }));
   }, []);
 
-  const setTodayOverride = useCallback((dateStr: string | null) => {
-    if (dateStr !== null && !isValidDateString(dateStr)) return;
-    setState((prev) => ({ ...prev, preferences: { ...prev.preferences, todayOverride: dateStr } }));
-  }, []);
+  const setTodayOverride = useCallback(
+    (dateStr: string | null) => {
+      if (dateStr !== null && !isValidDateString(dateStr)) return;
+      setState((prev) => ({ ...prev, preferences: { ...prev.preferences, todayOverride: dateStr } }));
+      if (dateStr !== null) {
+        markChecklistItem('timeTravel');
+      }
+    },
+    [markChecklistItem]
+  );
 
   const resetPreferences = useCallback(() => {
     setState((prev) => ({ ...prev, preferences: { ...DEFAULT_PREFERENCES } }));
@@ -1386,6 +1868,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           accounts: prev.accounts,
           savingsGoals: prev.savingsGoals,
           bills: prev.bills,
+          business: prev.business,
         },
         today
       );
@@ -1407,6 +1890,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const clearAllData = useCallback(() => {
     setPersistenceLocked(false);
     setState((prev) => createEmptyState(prev.preferences));
+    setActiveScreen('overview');
     pushToast({ message: t('dataClearedToast'), tone: 'info' });
   }, [pushToast, t]);
 
@@ -1415,6 +1899,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setPersistenceLocked(false);
       setStorageAlert(null);
       setState(restored);
+      setActiveScreen(restored.workspaceMode === 'business' ? 'business_overview' : 'overview');
       pushToast({ message: t('backupRestoredToast'), tone: 'success' });
     },
     [pushToast, t]
@@ -1429,6 +1914,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setPersistenceLocked(false);
     setStorageAlert(null);
     setState(fresh);
+    setActiveScreen('overview');
     repository.save(fresh);
     pushToast({ message: t('demoLoadedToast'), tone: 'success' });
   }, [repository, pushToast, t]);
@@ -1448,12 +1934,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setActiveScreen,
       transactionCategoryPreset,
       navigateToTransactionsFiltered,
+      clearTransactionCategoryPreset,
       scopedTransactions,
       activeBudgets,
       safeToSpend,
       forecast,
       budgetsSummary,
       analytics,
+      healthSummary,
       monthlyBurnPaise,
       yearlyCommitmentPaise,
       upcomingRenewals,
@@ -1463,10 +1951,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       notifications,
       quickAddOpen,
       editingTransaction,
+      quickAddPrefill,
       openQuickAdd,
       closeQuickAdd,
       subscriptionModalOpen,
       editingSubscription,
+      subscriptionPrefill,
       openSubscriptionModal,
       closeSubscriptionModal,
       csvModalOpen,
@@ -1475,12 +1965,31 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       searchModalOpen,
       openSearchModal: () => setSearchModalOpen(true),
       closeSearchModal: () => setSearchModalOpen(false),
+      affordabilityOpen,
+      openAffordability: () => setAffordabilityOpen(true),
+      closeAffordability: () => setAffordabilityOpen(false),
       notificationsOpen,
       setNotificationsOpen,
       dismissNotification,
       clearAllNotifications,
+      privacyBlur,
+      togglePrivacyBlur,
+      cautiousMode,
+      setCautiousMode,
+      tourOpen,
+      tourStep,
+      tourAutoPlay,
+      startTour,
+      closeTour,
+      setTourStep,
+      setTourAutoPlay,
+      checklist,
+      markChecklistItem,
+      applyScenarioPreset,
       saveTransaction,
       deleteTransaction,
+      bulkDeleteTransactions,
+      bulkUpdateTransactionCategory,
       importTransactions,
       saveSubscription,
       deleteSubscription,
@@ -1501,10 +2010,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       submitBusinessExpense,
       reviewExpenseRequest,
       saveInvoice,
+      deleteInvoice,
       settleInvoiceNow,
       saveContact,
+      deleteContact,
       addTeamMember,
       updateTeamMemberRole,
+      removeTeamMember,
       setPlanPreview,
       completeOnboarding,
       setTheme,
@@ -1535,12 +2047,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       activeScreen,
       transactionCategoryPreset,
       navigateToTransactionsFiltered,
+      clearTransactionCategoryPreset,
       scopedTransactions,
       activeBudgets,
       safeToSpend,
       forecast,
       budgetsSummary,
       analytics,
+      healthSummary,
       monthlyBurnPaise,
       yearlyCommitmentPaise,
       upcomingRenewals,
@@ -1550,19 +2064,35 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       notifications,
       quickAddOpen,
       editingTransaction,
+      quickAddPrefill,
       openQuickAdd,
       closeQuickAdd,
       subscriptionModalOpen,
       editingSubscription,
+      subscriptionPrefill,
       openSubscriptionModal,
       closeSubscriptionModal,
       csvModalOpen,
       searchModalOpen,
+      affordabilityOpen,
       notificationsOpen,
       dismissNotification,
       clearAllNotifications,
+      privacyBlur,
+      togglePrivacyBlur,
+      cautiousMode,
+      tourOpen,
+      tourStep,
+      tourAutoPlay,
+      startTour,
+      closeTour,
+      checklist,
+      markChecklistItem,
+      applyScenarioPreset,
       saveTransaction,
       deleteTransaction,
+      bulkDeleteTransactions,
+      bulkUpdateTransactionCategory,
       importTransactions,
       saveSubscription,
       deleteSubscription,
@@ -1583,10 +2113,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       submitBusinessExpense,
       reviewExpenseRequest,
       saveInvoice,
+      deleteInvoice,
       settleInvoiceNow,
       saveContact,
+      deleteContact,
       addTeamMember,
       updateTeamMemberRole,
+      removeTeamMember,
       setPlanPreview,
       completeOnboarding,
       setTheme,

@@ -28,6 +28,13 @@ export interface DemoDataset {
   business: BusinessWorkspaceState;
 }
 
+export type DemoScenarioPreset =
+  | 'healthy'
+  | 'overspend'
+  | 'renewal_storm'
+  | 'empty'
+  | 'business_approvals';
+
 function dateInMonth(monthKey: string, desiredDay: number, maxDay?: number): string {
   const parsed = parseMonthKey(monthKey)!;
   const limit = Math.min(daysInMonth(parsed.year, parsed.month), maxDay ?? 31);
@@ -35,10 +42,28 @@ function dateInMonth(monthKey: string, desiredDay: number, maxDay?: number): str
   return formatDateParts(parsed.year, parsed.month, day);
 }
 
+function computeDemoAccountClosingBalance(
+  account: Account,
+  transactions: Transaction[]
+): number {
+  let balance = account.openingBalancePaise;
+  for (const tx of transactions) {
+    if ((tx.workspace ?? 'personal') !== account.workspace) continue;
+    if (tx.type === 'income' && tx.accountId === account.id) {
+      balance += tx.amountPaise;
+    } else if (tx.type === 'expense' && tx.accountId === account.id) {
+      balance -= tx.amountPaise;
+    } else if (tx.type === 'transfer') {
+      if (tx.accountId === account.id) balance -= tx.amountPaise;
+      if (tx.transferToAccountId === account.id) balance += tx.amountPaise;
+    }
+  }
+  return balance;
+}
+
 /**
  * Generates deterministic, coherent 6-month personal + business demo data relative to `today`.
  * Uses stable IDs so loading twice never duplicates anything.
- * Preserves all exact Turn 1 personal carry-over, budget alert, and analytics invariants!
  */
 export function buildDemoDataset(today: string): DemoDataset {
   const todayParts = parseDateParts(today) ?? { year: 2026, month: 6, day: 15 };
@@ -49,7 +74,9 @@ export function buildDemoDataset(today: string): DemoDataset {
   const m4 = addMonthsToMonthKey(m0, -4);
   const m5 = addMonthsToMonthKey(m0, -5);
   const maxDayM0 = todayParts.day;
+  const isVeryEarlyMonth = todayParts.day <= 3;
 
+  // Categories sum cleanly to overallMonthlyPaise (55,000)
   const budgets: BudgetsConfig = {
     overallMonthlyPaise: rupeesToPaise(55_000),
     categories: {
@@ -58,7 +85,7 @@ export function buildDemoDataset(today: string): DemoDataset {
       Rent: rupeesToPaise(20_000),
       Shopping: rupeesToPaise(6_000),
       Bills: rupeesToPaise(5_000),
-      Other: rupeesToPaise(10_000),
+      Other: rupeesToPaise(8_000),
     },
   };
 
@@ -71,14 +98,13 @@ export function buildDemoDataset(today: string): DemoDataset {
       openingBalancePaise: rupeesToPaise(145_000),
       workspace: 'personal',
       lastReconciledDate: dateInMonth(m1, 28),
-      reconciledBalancePaise: rupeesToPaise(288_400),
     },
     {
       id: 'demo-acc-cash',
       name: 'Daily Cash Wallet',
       kind: 'cash',
       institution: 'Cash on Hand',
-      openingBalancePaise: rupeesToPaise(12_000),
+      openingBalancePaise: rupeesToPaise(28_000),
       workspace: 'personal',
     },
     {
@@ -97,7 +123,6 @@ export function buildDemoDataset(today: string): DemoDataset {
       openingBalancePaise: rupeesToPaise(640_000),
       workspace: 'business',
       lastReconciledDate: dateInMonth(m1, 28),
-      reconciledBalancePaise: rupeesToPaise(812_500),
     },
     {
       id: 'demo-acc-biz-card',
@@ -151,6 +176,43 @@ export function buildDemoDataset(today: string): DemoDataset {
     accountId,
   });
 
+  // Current month personal transactions — keep realistic on Days 1-3 so Day-1 forecast doesn't explode 31x
+  const currentMonthPersonalTxs: Transaction[] = isVeryEarlyMonth
+    ? [
+        tx('m0-inc-1', dateInMonth(m0, 1, maxDayM0), 'income', 'Income', 85_000, 'Monthly salary credit', true),
+        tx('m0-rent', dateInMonth(m0, 1, maxDayM0), 'expense', 'Rent', 18_000, 'Apartment rent — Indiranagar', true),
+        tx('m0-bills-1', dateInMonth(m0, Math.min(2, maxDayM0), maxDayM0), 'expense', 'Bills', 1_179, 'JioFiber 300Mbps broadband', true),
+        tx('m0-food-1', dateInMonth(m0, Math.min(2, maxDayM0), maxDayM0), 'expense', 'Food', 780, 'Blinkit morning groceries'),
+        tx('m0-travel-1', dateInMonth(m0, Math.min(3, maxDayM0), maxDayM0), 'expense', 'Travel', 420, 'Namma Metro & auto commute', false, 'demo-acc-cash'),
+      ]
+    : [
+        tx('m0-inc-1', dateInMonth(m0, 1, maxDayM0), 'income', 'Income', 85_000, 'Monthly salary credit', true),
+        tx('m0-inc-2', dateInMonth(m0, Math.max(1, Math.min(8, maxDayM0)), maxDayM0), 'income', 'Income', 8_500, 'Freelance workshop honorarium'),
+        tx('m0-rent', dateInMonth(m0, 1, maxDayM0), 'expense', 'Rent', 18_000, 'Apartment rent — Indiranagar', true),
+        tx('m0-bills-1', dateInMonth(m0, Math.min(3, maxDayM0), maxDayM0), 'expense', 'Bills', 1_179, 'JioFiber 300Mbps broadband', true),
+        tx('m0-bills-2', dateInMonth(m0, Math.min(5, maxDayM0), maxDayM0), 'expense', 'Bills', 1_271, 'BESCOM electricity bill'),
+        tx('m0-food-1', dateInMonth(m0, Math.min(4, maxDayM0), maxDayM0), 'expense', 'Food', 3_450, 'Blinkit weekly groceries'),
+        tx('m0-food-2', dateInMonth(m0, Math.min(9, maxDayM0), maxDayM0), 'expense', 'Food', 2_750, 'Dinner at Toit with friends', false, 'demo-acc-icici-cc'),
+        tx('m0-food-3', dateInMonth(m0, Math.min(12, maxDayM0), maxDayM0), 'expense', 'Food', 2_400, 'Blue Tokai coffee & Swiggy lunches', false, 'demo-acc-cash'),
+        tx('m0-shop-1', dateInMonth(m0, Math.min(6, maxDayM0), maxDayM0), 'expense', 'Shopping', 4_950, 'Asics running shoes', false, 'demo-acc-icici-cc'),
+        tx('m0-shop-2', dateInMonth(m0, Math.min(11, maxDayM0), maxDayM0), 'expense', 'Shopping', 1_900, 'Desk lamp & cable organizer', false, 'demo-acc-icici-cc'),
+        tx('m0-travel-1', dateInMonth(m0, Math.min(7, maxDayM0), maxDayM0), 'expense', 'Travel', 1_650, 'Uber rides & airport shuttle'),
+        tx('m0-travel-2', dateInMonth(m0, Math.min(13, maxDayM0), maxDayM0), 'expense', 'Travel', 1_200, 'Namma Metro smart card top-up', false, 'demo-acc-cash'),
+        tx('m0-other-1', dateInMonth(m0, Math.min(10, maxDayM0), maxDayM0), 'expense', 'Other', 1_150, 'Pharmacy & paperback books'),
+        {
+          id: 'demo-tx-m0-xfer-1',
+          date: dateInMonth(m0, Math.min(5, maxDayM0), maxDayM0),
+          type: 'transfer',
+          category: 'Transfer',
+          amountPaise: rupeesToPaise(8_000),
+          note: 'Credit card mid-month settlement',
+          recurring: false,
+          workspace: 'personal',
+          accountId: 'demo-acc-hdfc',
+          transferToAccountId: 'demo-acc-icici-cc',
+        },
+      ];
+
   const transactions: Transaction[] = [
     // --- Month -5 (m5): Income 78,000 | Expense 55,000 (closing 0) ---
     tx('m5-inc-1', dateInMonth(m5, 1), 'income', 'Income', 78_000, 'Monthly salary credit', true),
@@ -201,36 +263,9 @@ export function buildDemoDataset(today: string): DemoDataset {
     tx('m1-bills', dateInMonth(m1, 7), 'expense', 'Bills', 4_600, 'Power bill, mobile & fiber', true),
     tx('m1-other', dateInMonth(m1, 22), 'expense', 'Other', 11_400, 'Health insurance top-up & gifts'),
 
-    // --- Current Month (m0): Income 93,500 | Expense 39,900 ---
-    tx('m0-inc-1', dateInMonth(m0, 1, maxDayM0), 'income', 'Income', 85_000, 'Monthly salary credit', true),
-    tx('m0-inc-2', dateInMonth(m0, Math.max(1, Math.min(8, maxDayM0)), maxDayM0), 'income', 'Income', 8_500, 'Freelance workshop honorarium'),
-    tx('m0-rent', dateInMonth(m0, 1, maxDayM0), 'expense', 'Rent', 18_000, 'Apartment rent — Indiranagar', true),
-    tx('m0-bills-1', dateInMonth(m0, Math.min(3, maxDayM0), maxDayM0), 'expense', 'Bills', 1_179, 'JioFiber 300Mbps broadband', true),
-    tx('m0-bills-2', dateInMonth(m0, Math.min(5, maxDayM0), maxDayM0), 'expense', 'Bills', 1_271, 'BESCOM electricity bill'),
-    tx('m0-food-1', dateInMonth(m0, Math.min(4, maxDayM0), maxDayM0), 'expense', 'Food', 3_450, 'Blinkit weekly groceries'),
-    tx('m0-food-2', dateInMonth(m0, Math.min(9, maxDayM0), maxDayM0), 'expense', 'Food', 2_750, 'Dinner at Toit with friends', false, 'demo-acc-icici-cc'),
-    tx('m0-food-3', dateInMonth(m0, Math.min(12, maxDayM0), maxDayM0), 'expense', 'Food', 2_400, 'Blue Tokai coffee & Swiggy lunches', false, 'demo-acc-cash'),
-    tx('m0-shop-1', dateInMonth(m0, Math.min(6, maxDayM0), maxDayM0), 'expense', 'Shopping', 4_950, 'Asics running shoes', false, 'demo-acc-icici-cc'),
-    tx('m0-shop-2', dateInMonth(m0, Math.min(11, maxDayM0), maxDayM0), 'expense', 'Shopping', 1_900, 'Desk lamp & cable organizer', false, 'demo-acc-icici-cc'),
-    tx('m0-travel-1', dateInMonth(m0, Math.min(7, maxDayM0), maxDayM0), 'expense', 'Travel', 1_650, 'Uber rides & airport shuttle'),
-    tx('m0-travel-2', dateInMonth(m0, Math.min(13, maxDayM0), maxDayM0), 'expense', 'Travel', 1_200, 'Namma Metro smart card top-up', false, 'demo-acc-cash'),
-    tx('m0-other-1', dateInMonth(m0, Math.min(10, maxDayM0), maxDayM0), 'expense', 'Other', 1_150, 'Pharmacy & paperback books'),
+    ...currentMonthPersonalTxs,
 
-    // Internal personal transfer (does NOT double count in budgets or analytics!)
-    {
-      id: 'demo-tx-m0-xfer-1',
-      date: dateInMonth(m0, Math.min(5, maxDayM0), maxDayM0),
-      type: 'transfer',
-      category: 'Transfer',
-      amountPaise: rupeesToPaise(8_000),
-      note: 'Credit card mid-month settlement',
-      recurring: false,
-      workspace: 'personal',
-      accountId: 'demo-acc-hdfc',
-      transferToAccountId: 'demo-acc-icici-cc',
-    },
-
-    // --- Business Workspace Transactions (separate from Personal totals) ---
+    // --- Business Workspace Transactions (strictly isolated from Personal) ---
     bizTx('m2-rev-1', dateInMonth(m2, 5), 'income', 'Income', 340_000, 'Retainer payout — Verve Logistics'),
     bizTx('m2-exp-1', dateInMonth(m2, 8), 'expense', 'Rent', 65_000, 'Bengaluru co-working studio lease', true),
     bizTx('m2-exp-2', dateInMonth(m2, 14), 'expense', 'Bills', 48_000, 'AWS & cloud observability stack', true),
@@ -243,6 +278,13 @@ export function buildDemoDataset(today: string): DemoDataset {
     bizTx('m0-exp-2', dateInMonth(m0, Math.min(7, maxDayM0), maxDayM0), 'expense', 'Bills', 54_200, 'AWS production & workspace licenses', true),
     bizTx('m0-exp-3', dateInMonth(m0, Math.min(10, maxDayM0), maxDayM0), 'expense', 'Other', 32_000, 'Legal & GST compliance retainer'),
   ];
+
+  // Dynamically align HDFC & Kotak reconciled statement balances to exact ledger closing balances (₹0 diff)
+  for (const acc of accounts) {
+    if (acc.id === 'demo-acc-hdfc' || acc.id === 'demo-acc-biz-current') {
+      acc.reconciledBalancePaise = computeDemoAccountClosingBalance(acc, transactions);
+    }
+  }
 
   const renewalSoon = addDays(today, 3);
   const renewalOverdue = addDays(today, -2);
@@ -586,6 +628,125 @@ export function buildDemoDataset(today: string): DemoDataset {
   };
 }
 
+/**
+ * Builds specialized judge-demo scenarios for instant one-click evaluation.
+ */
+export function buildScenarioDataset(preset: DemoScenarioPreset, today: string): DemoDataset {
+  const base = buildDemoDataset(today);
+  const m0 = getMonthKey(today);
+  const todayParts = parseDateParts(today) ?? { year: 2026, month: 6, day: 15 };
+  const maxDayM0 = todayParts.day;
+
+  if (preset === 'healthy' || preset === 'business_approvals') {
+    return base;
+  }
+
+  if (preset === 'overspend') {
+    const extraCrisisTxs: Transaction[] = [
+      {
+        id: 'demo-tx-crisis-1',
+        date: dateInMonth(m0, Math.min(11, maxDayM0), maxDayM0),
+        type: 'expense',
+        category: 'Shopping',
+        amountPaise: rupeesToPaise(8_400),
+        note: 'Flash sale electronics & smart watch',
+        recurring: false,
+        workspace: 'personal',
+        accountId: 'demo-acc-icici-cc',
+      },
+      {
+        id: 'demo-tx-crisis-2',
+        date: dateInMonth(m0, Math.min(13, maxDayM0), maxDayM0),
+        type: 'expense',
+        category: 'Food',
+        amountPaise: rupeesToPaise(4_200),
+        note: 'Weekend celebratory dinner & Swiggy orders',
+        recurring: false,
+        workspace: 'personal',
+        accountId: 'demo-acc-hdfc',
+      },
+      {
+        id: 'demo-tx-crisis-3',
+        date: dateInMonth(m0, Math.min(14, maxDayM0), maxDayM0),
+        type: 'expense',
+        category: 'Travel',
+        amountPaise: rupeesToPaise(5_800),
+        note: 'Last-minute weekend getaway flights',
+        recurring: false,
+        workspace: 'personal',
+        accountId: 'demo-acc-icici-cc',
+      },
+    ];
+    return {
+      ...base,
+      transactions: [...base.transactions, ...extraCrisisTxs],
+    };
+  }
+
+  if (preset === 'renewal_storm') {
+    const stormSubs: Subscription[] = [
+      {
+        ...base.subscriptions[0],
+        nextRenewalDate: addDays(today, 1),
+        billingDay: parseDateParts(addDays(today, 1))?.day ?? 15,
+        status: 'active',
+      },
+      {
+        ...base.subscriptions[1],
+        nextRenewalDate: addDays(today, -3),
+        billingDay: parseDateParts(addDays(today, -3))?.day ?? 10,
+        status: 'active',
+      },
+      {
+        ...base.subscriptions[2],
+        nextRenewalDate: addDays(today, 2),
+        billingDay: parseDateParts(addDays(today, 2))?.day ?? 18,
+        status: 'active',
+      },
+      {
+        ...base.subscriptions[3],
+        nextRenewalDate: addDays(today, 5),
+        billingDay: parseDateParts(addDays(today, 5))?.day ?? 22,
+        status: 'active',
+      },
+      {
+        ...base.subscriptions[4],
+        nextRenewalDate: addDays(today, 4),
+        billingDay: parseDateParts(addDays(today, 4))?.day ?? 21,
+        status: 'active',
+      },
+      {
+        ...base.subscriptions[5],
+        nextRenewalDate: addDays(today, 3),
+        billingDay: parseDateParts(addDays(today, 3))?.day ?? 20,
+        status: 'active',
+      },
+    ];
+    return {
+      ...base,
+      subscriptions: stormSubs,
+    };
+  }
+
+  // 'empty'
+  return {
+    transactions: [],
+    subscriptions: [],
+    budgets: { overallMonthlyPaise: null, categories: {} },
+    accounts: [],
+    savingsGoals: [],
+    bills: [],
+    business: {
+      ...base.business,
+      budgets: { overallMonthlyPaise: null, categories: {} },
+      expenseRequests: [],
+      invoices: [],
+      contacts: [],
+      auditLog: [],
+    },
+  };
+}
+
 export function mergeDemoDataset(
   existing: {
     transactions: Transaction[];
@@ -594,6 +755,7 @@ export function mergeDemoDataset(
     accounts?: Account[];
     savingsGoals?: SavingsGoal[];
     bills?: Bill[];
+    business?: BusinessWorkspaceState;
   },
   today: string
 ): DemoDataset {
@@ -615,6 +777,37 @@ export function mergeDemoDataset(
     (b) => !b.id.startsWith('demo-bill-')
   );
 
+  // Preserve non-demo user-created Business records cleanly
+  const existingBiz = existing.business;
+  const mergedBusiness: BusinessWorkspaceState = existingBiz
+    ? {
+        ...demo.business,
+        organizationName: existingBiz.organizationName || demo.business.organizationName,
+        teamMembers: [
+          ...demo.business.teamMembers,
+          ...existingBiz.teamMembers.filter(
+            (m) => !m.id.startsWith('demo-member-') && m.id !== 'member-owner'
+          ),
+        ],
+        expenseRequests: [
+          ...demo.business.expenseRequests,
+          ...existingBiz.expenseRequests.filter((r) => !r.id.startsWith('demo-req-')),
+        ],
+        invoices: [
+          ...demo.business.invoices,
+          ...existingBiz.invoices.filter((i) => !i.id.startsWith('demo-inv-')),
+        ],
+        contacts: [
+          ...demo.business.contacts,
+          ...existingBiz.contacts.filter((c) => !c.id.startsWith('demo-contact-')),
+        ],
+        auditLog: [
+          ...demo.business.auditLog,
+          ...existingBiz.auditLog.filter((a) => !a.id.startsWith('demo-audit-')),
+        ],
+      }
+    : demo.business;
+
   return {
     transactions: [...demo.transactions, ...nonDemoTransactions],
     subscriptions: [...demo.subscriptions, ...nonDemoSubscriptions],
@@ -622,6 +815,6 @@ export function mergeDemoDataset(
     accounts: [...demo.accounts, ...nonDemoAccounts],
     savingsGoals: [...demo.savingsGoals, ...nonDemoGoals],
     bills: [...demo.bills, ...nonDemoBills],
-    business: demo.business,
+    business: mergedBusiness,
   };
 }

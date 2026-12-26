@@ -12,16 +12,16 @@ export interface MonthEndForecast {
   recurringInMonthPaise: number; // B
   unpaidRenewalsDuePaise: number; // C
   actualSpentPaise: number;
-  projectedTotalPaise: number; // A + B + C
+  projectedTotalPaise: number; // max(actualSpentPaise, A + B + C)
   availableBudgetPaise: number | null;
   deltaAgainstBudgetPaise: number | null; // positive = under budget, negative = over budget
   isEarlyOverspendWarning: boolean;
 }
 
 /**
- * Forecast = A + B + C, where:
+ * Forecast = max(actualSpentInMonth, A + B + C), where:
  *  A = (non-recurring expenses from 1st through today / dayOfMonth) * daysInMonth
- *  B = all recurring expenses dated in this month
+ *  B = all recurring expenses dated in this month (up to month end)
  *  C = unpaid active subscription renewals due by month end (including overdue)
  */
 export function calculateMonthEndForecast(
@@ -37,6 +37,7 @@ export function calculateMonthEndForecast(
   const monthStart = getStartOfMonth(monthKey);
 
   let nonRecurringToDatePaise = 0;
+  let nonRecurringInMonthPaise = 0;
   let recurringInMonthPaise = 0;
   let actualSpentPaise = 0;
 
@@ -44,31 +45,51 @@ export function calculateMonthEndForecast(
     if (tx.type !== 'expense') continue;
     if (getMonthKey(tx.date) !== monthKey) continue;
 
-    actualSpentPaise += tx.amountPaise;
+    if (tx.date <= today) {
+      actualSpentPaise += tx.amountPaise;
+    }
 
     if (tx.recurring) {
-      recurringInMonthPaise += tx.amountPaise;
-    } else if (tx.date >= monthStart && tx.date <= today) {
-      nonRecurringToDatePaise += tx.amountPaise;
+      if (tx.date <= today) {
+        recurringInMonthPaise += tx.amountPaise;
+      }
+    } else {
+      nonRecurringInMonthPaise += tx.amountPaise;
+      if (tx.date >= monthStart && tx.date <= today) {
+        nonRecurringToDatePaise += tx.amountPaise;
+      }
     }
   }
 
-  const projectedNonRecurringPaise = Math.round(
+  const rawProjectedNonRecurringPaise = Math.round(
     (nonRecurringToDatePaise / dayOfMonth) * totalDays
   );
+  // Ensure projected non-recurring never undercuts actual non-recurring already recorded in this month
+  const projectedNonRecurringPaise = Math.max(
+    rawProjectedNonRecurringPaise,
+    nonRecurringToDatePaise
+  );
+
   const unpaidRenewalsDuePaise = getUnpaidRenewalsDueByMonthEndTotal(
     subscriptions,
     today,
     transactions
   );
 
-  const projectedTotalPaise =
-    projectedNonRecurringPaise + recurringInMonthPaise + unpaidRenewalsDuePaise;
+  const projectedTotalPaise = Math.max(
+    actualSpentPaise,
+    projectedNonRecurringPaise + recurringInMonthPaise + unpaidRenewalsDuePaise,
+    nonRecurringInMonthPaise > nonRecurringToDatePaise
+      ? actualSpentPaise
+      : projectedNonRecurringPaise + recurringInMonthPaise + unpaidRenewalsDuePaise
+  );
 
   const overallBudget = evaluateBudgetForMonth(
     transactions,
     budgets.overallMonthlyPaise,
-    monthKey
+    monthKey,
+    undefined,
+    today
   );
   const availableBudgetPaise = overallBudget.availableBudgetPaise;
   const deltaAgainstBudgetPaise =

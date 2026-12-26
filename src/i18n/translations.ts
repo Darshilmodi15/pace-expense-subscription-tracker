@@ -291,6 +291,76 @@ export interface TranslationDictionary {
   downloadRawBackup: string;
   resetStorageStartFresh: string;
   dismissWarning: string;
+
+  // v3.0 Landing, Top Bar, Tour, Simulator, Accounts, Bills, Goals, Reports, Business
+  landingNavFeatures: string;
+  landingNavBusiness: string;
+  landingNavHowItWorks: string;
+  landingStartTour: string;
+  landingLaunchApp: string;
+  landingHeroHeadline: string;
+  landingHeroSubhead: string;
+  landingHeroPrimaryCta: string;
+  landingHeroSecondaryCta: string;
+  landingScenarioLabel: string;
+  scenarioHealthy: string;
+  scenarioOverspend: string;
+  scenarioRenewalStorm: string;
+  scenarioEmpty: string;
+  scenarioBusinessApprovals: string;
+  personalWorkspace: string;
+  businessWorkspace: string;
+  privacyBlurOn: string;
+  privacyBlurOff: string;
+  startGuidedTour: string;
+  affordabilityTitle: string;
+  affordabilityCta: string;
+  healthScoreTitle: string;
+  timeTravelTitle: string;
+  timeTravelReset: string;
+  accountsTitle: string;
+  accountsSubtitle: string;
+  addAccount: string;
+  recordTransfer: string;
+  reconcileAccount: string;
+  billsTitle: string;
+  billsSubtitle: string;
+  addBill: string;
+  goalsTitle: string;
+  goalsSubtitle: string;
+  addGoal: string;
+  reportsTitle: string;
+  reportsSubtitle: string;
+  downloadPdfReport: string;
+  bizOverviewTitle: string;
+  bizApprovalsTitle: string;
+  bizInvoicesTitle: string;
+  bizTeamTitle: string;
+  commandPalettePlaceholder: string;
+  notificationsTitle: string;
+  demoHubLabel: string;
+  tourNext: string;
+  tourBack: string;
+  tourSkip: string;
+  tourFinish: string;
+  reconcile: string;
+  whatIfTitle: string;
+  calendarHeatmapLegend: string;
+  csvValidatePreview: string;
+  csvConfirmImport: string;
+  smartQuickAddLabel: string;
+  smartQuickAddPlaceholder: string;
+  smartApply: string;
+  newGoal: string;
+  addContribution: string;
+  exportIcs: string;
+  subscriptionWasteTitle: string;
+  recurringDetectedTitle: string;
+  trackAsSubscription: string;
+  bulkSelected: string;
+  bulkRecategorize: string;
+  bulkExportSelected: string;
+  bulkDelete: string;
 }
 
 const en: TranslationDictionary = {
@@ -570,6 +640,75 @@ const en: TranslationDictionary = {
   downloadRawBackup: 'Download raw data',
   resetStorageStartFresh: 'Reset & load demo',
   dismissWarning: 'Dismiss',
+
+  landingNavFeatures: 'Features',
+  landingNavBusiness: 'Business',
+  landingNavHowItWorks: 'How It Works',
+  landingStartTour: 'Start 60s Tour',
+  landingLaunchApp: 'Launch Live App',
+  landingHeroHeadline: 'Warn yourself before you overspend or get charged.',
+  landingHeroSubhead: 'Real-time Safe-to-Spend daily runway, dynamic carry-over budgets, 7-day renewal radar, and business approvals — 100% private in your browser.',
+  landingHeroPrimaryCta: 'Launch Live Workspace (Pre-Loaded Demo)',
+  landingHeroSecondaryCta: 'Start 60-Second Interactive Guided Tour',
+  landingScenarioLabel: 'Instant Sandbox Scenarios:',
+  scenarioHealthy: 'Healthy Month',
+  scenarioOverspend: 'Overspend Crisis',
+  scenarioRenewalStorm: 'Renewal Storm',
+  scenarioEmpty: 'Empty State',
+  scenarioBusinessApprovals: 'Business Approvals',
+  personalWorkspace: 'Personal',
+  businessWorkspace: 'Business',
+  privacyBlurOn: 'Privacy blur on',
+  privacyBlurOff: 'Privacy blur off',
+  startGuidedTour: 'Tour',
+  affordabilityTitle: 'Can I Afford This?',
+  affordabilityCta: 'Can I Afford This?',
+  healthScoreTitle: 'Financial Health Score',
+  timeTravelTitle: 'Date Time-Travel',
+  timeTravelReset: 'Reset to Live IST',
+  accountsTitle: 'Accounts & Net Worth',
+  accountsSubtitle: 'Track bank balances, cash wallets, credit cards, internal transfers, and statement reconciliation.',
+  addAccount: 'Add Account',
+  recordTransfer: 'Transfer',
+  reconcileAccount: 'Reconcile',
+  billsTitle: 'Bills & Scheduled Payables',
+  billsSubtitle: 'Never miss recurring utility bills, society dues, or statutory remittances.',
+  addBill: 'Add Bill',
+  goalsTitle: 'Savings Goals',
+  goalsSubtitle: 'Track emergency reserves, travel funds, and major milestones with monthly pace guidance.',
+  addGoal: 'Add Goal',
+  reportsTitle: 'Financial Reports & Exports',
+  reportsSubtitle: 'Generate executive PDF statements, CSV ledgers, and full JSON backups.',
+  downloadPdfReport: 'Download PDF Statement',
+  bizOverviewTitle: 'Business Financial Pulse',
+  bizApprovalsTitle: 'Expense Approvals & Controls',
+  bizInvoicesTitle: 'Invoices, Receivables & Contacts',
+  bizTeamTitle: 'Team Roles & Immutable Audit Log',
+  commandPalettePlaceholder: 'Search transactions, actions, or jump to screen...',
+  notificationsTitle: 'Alerts & Notifications',
+  demoHubLabel: 'Demo Hub',
+  tourNext: 'Next',
+  tourBack: 'Back',
+  tourSkip: 'Skip',
+  tourFinish: 'Finish Tour',
+  reconcile: 'Reconcile',
+  whatIfTitle: 'What-If Budget Reallocation Simulator',
+  calendarHeatmapLegend: 'Shading shows daily spend vs Safe-to-Spend',
+  csvValidatePreview: 'Validate & Preview',
+  csvConfirmImport: 'Confirm Import ({count} rows)',
+  smartQuickAddLabel: 'Smart Quick-Add (Natural Language)',
+  smartQuickAddPlaceholder: 'Try: "Swiggy 450 yesterday" or "Uber 320 today"',
+  smartApply: 'Apply',
+  newGoal: 'New Goal',
+  addContribution: 'Add Contribution',
+  exportIcs: 'Export .ICS',
+  subscriptionWasteTitle: 'Subscription Waste & Annualized Impact',
+  recurringDetectedTitle: 'Unlisted Recurring Expenses Detected',
+  trackAsSubscription: 'Track as Subscription',
+  bulkSelected: '{count} selected',
+  bulkRecategorize: 'Re-categorize',
+  bulkExportSelected: 'Export Selected',
+  bulkDelete: 'Delete Selected',
 };
 
 const hi: TranslationDictionary = {
@@ -849,6 +988,75 @@ const hi: TranslationDictionary = {
   downloadRawBackup: 'कच्चा डेटा डाउनलोड करें',
   resetStorageStartFresh: 'रीसेट करें और डेमो लोड करें',
   dismissWarning: 'बंद करें',
+
+  landingNavFeatures: 'विशेषताएँ',
+  landingNavBusiness: 'व्यापार',
+  landingNavHowItWorks: 'कैसे काम करता है',
+  landingStartTour: '60 सेकंड टूर',
+  landingLaunchApp: 'लाइव ऐप खोलें',
+  landingHeroHeadline: 'अधिक खर्च या भूले हुए सब्सक्रिप्शन चार्ज से पहले खुद को सतर्क करें।',
+  landingHeroSubhead: 'लाइव दैनिक खर्च सीमा, डायनामिक कैरी-ओवर बजट, 7-दिन नवीनीकरण रडार और व्यापार स्वीकृतियाँ — 100% आपके ब्राउज़र में निजी।',
+  landingHeroPrimaryCta: 'लाइव वर्कस्पेस खोलें (डेमो डेटा सहित)',
+  landingHeroSecondaryCta: '60-सेकंड इंटरैक्टिव गाइडेड टूर शुरू करें',
+  landingScenarioLabel: 'तुरंत सैंडबॉक्स परिदृश्य:',
+  scenarioHealthy: 'संतुलित माह',
+  scenarioOverspend: 'अधिक खर्च संकट',
+  scenarioRenewalStorm: 'नवीनीकरण तूफ़ान',
+  scenarioEmpty: 'खाली अवस्था',
+  scenarioBusinessApprovals: 'व्यापार स्वीकृतियाँ',
+  personalWorkspace: 'व्यक्तिगत',
+  businessWorkspace: 'व्यापार',
+  privacyBlurOn: 'गोपनीयता धुंधला चालू',
+  privacyBlurOff: 'गोपनीयता धुंधला बंद',
+  startGuidedTour: 'टूर',
+  affordabilityTitle: 'क्या मैं यह खर्च उठा सकता हूँ?',
+  affordabilityCta: 'क्या मैं यह ले सकता हूँ?',
+  healthScoreTitle: 'वित्तीय स्वास्थ्य स्कोर',
+  timeTravelTitle: 'तिथि टाइम-ट्रैवल',
+  timeTravelReset: 'लाइव IST पर रीसेट करें',
+  accountsTitle: 'खाते और नेट वर्थ',
+  accountsSubtitle: 'बैंक खाते, नकद वॉलेट, क्रेडिट कार्ड, आंतरिक ट्रांसफर और स्टेटमेंट मिलान ट्रैक करें।',
+  addAccount: 'खाता जोड़ें',
+  recordTransfer: 'ट्रांसफर',
+  reconcileAccount: 'मिलान करें',
+  billsTitle: 'बिल और आगामी भुगतान',
+  billsSubtitle: 'नियमित बिजली, मेंटेनेंस या जीएसटी बिल कभी न चूकें।',
+  addBill: 'बिल जोड़ें',
+  goalsTitle: 'बचत लक्ष्य',
+  goalsSubtitle: 'आपातकालीन निधि, यात्रा फंड और बड़े लक्ष्यों की प्रगति ट्रैक करें।',
+  addGoal: 'लक्ष्य जोड़ें',
+  reportsTitle: 'वित्तीय रिपोर्ट और निर्यात',
+  reportsSubtitle: 'PDF स्टेटमेंट, CSV लेजर और संपूर्ण JSON बैकअप तैयार करें।',
+  downloadPdfReport: 'PDF स्टेटमेंट डाउनलोड करें',
+  bizOverviewTitle: 'व्यापार वित्तीय स्थिति',
+  bizApprovalsTitle: 'खर्च स्वीकृतियाँ और नियंत्रण',
+  bizInvoicesTitle: 'इनवॉइस, प्राप्य और संपर्क',
+  bizTeamTitle: 'टीम भूमिकाएँ और ऑडिट लॉग',
+  commandPalettePlaceholder: 'लेन-देन, त्वरित कार्य या स्क्रीन खोजें...',
+  notificationsTitle: 'चेतावनियाँ और सूचनाएँ',
+  demoHubLabel: 'डेमो हब',
+  tourNext: 'अगला',
+  tourBack: 'पीछे',
+  tourSkip: 'छोड़ें',
+  tourFinish: 'टूर समाप्त करें',
+  reconcile: 'मिलान करें',
+  whatIfTitle: 'बजट पुनर्वितरण सिम्युलेटर (What-If)',
+  calendarHeatmapLegend: 'रंग दैनिक खर्च बनाम सुरक्षित सीमा दर्शाता है',
+  csvValidatePreview: 'जाँचें और पूर्वावलोकन',
+  csvConfirmImport: 'आयात की पुष्टि करें ({count} पंक्तियाँ)',
+  smartQuickAddLabel: 'स्मार्ट क्विक-ऐड (प्राकृतिक भाषा)',
+  smartQuickAddPlaceholder: 'उदाहरण: "Swiggy 450 yesterday" या "Uber 320"',
+  smartApply: 'लागू करें',
+  newGoal: 'नया लक्ष्य',
+  addContribution: 'योगदान जोड़ें',
+  exportIcs: '.ICS निर्यात',
+  subscriptionWasteTitle: 'सब्सक्रिप्शन अपव्यय और वार्षिक प्रभाव',
+  recurringDetectedTitle: 'असूचीबद्ध नियमित खर्च पहचाने गए',
+  trackAsSubscription: 'सब्सक्रिप्शन में जोड़ें',
+  bulkSelected: '{count} चयनित',
+  bulkRecategorize: 'श्रेणी बदलें',
+  bulkExportSelected: 'चयनित निर्यात',
+  bulkDelete: 'चयनित हटाएँ',
 };
 
 const gu: TranslationDictionary = {
@@ -1128,6 +1336,75 @@ const gu: TranslationDictionary = {
   downloadRawBackup: 'કાચો ડેટા ડાઉનલોડ કરો',
   resetStorageStartFresh: 'રીસેટ કરો અને ડેમો લોડ કરો',
   dismissWarning: 'બંધ કરો',
+
+  landingNavFeatures: 'સુવિધાઓ',
+  landingNavBusiness: 'વ્યાપાર',
+  landingNavHowItWorks: 'કેવી રીતે કામ કરે છે',
+  landingStartTour: '60 સેકન્ડ ટૂર',
+  landingLaunchApp: 'લાઇવ એપ ખોલો',
+  landingHeroHeadline: 'વધુ ખર્ચ અથવા ભૂલાયેલા સબ્સ્ક્રિપ્શન ચાર્જ પહેલાં ચેતવણી મેળવો.',
+  landingHeroSubhead: 'લાઇવ દૈનિક ખર્ચ મર્યાદા, ડાયનામિક કેરી-ઓવર બજેટ, 7-દિવસ રિન્યૂઅલ રડાર અને વ્યાપાર મંજૂરીઓ — 100% તમારા બ્રાઉઝરમાં ખાનગી.',
+  landingHeroPrimaryCta: 'લાઇવ વર્કસ્પેસ ખોલો (ડેમો ડેટા સાથે)',
+  landingHeroSecondaryCta: '60-સેકન્ડ ઇન્ટરેક્ટિવ ગાઇડેડ ટૂર શરૂ કરો',
+  landingScenarioLabel: 'ત્વરિત સેન્ડબોક્સ દૃશ્યો:',
+  scenarioHealthy: 'સંતુલિત મહિનો',
+  scenarioOverspend: 'વધુ ખર્ચ સંકટ',
+  scenarioRenewalStorm: 'રિન્યૂઅલ તોફાન',
+  scenarioEmpty: 'ખાલી સ્થિતિ',
+  scenarioBusinessApprovals: 'વ્યાપાર મંજૂરીઓ',
+  personalWorkspace: 'વ્યક્તિગત',
+  businessWorkspace: 'વ્યાપાર',
+  privacyBlurOn: 'ગોપનીયતા બ્લર ચાલુ',
+  privacyBlurOff: 'ગોપનીયતા બ્લર બંધ',
+  startGuidedTour: 'ટૂર',
+  affordabilityTitle: 'શું હું આ ખર્ચ ઉઠાવી શકું?',
+  affordabilityCta: 'શું હું આ લઈ શકું?',
+  healthScoreTitle: 'નાણાકીય આરોગ્ય સ્કોર',
+  timeTravelTitle: 'તારીખ ટાઇમ-ટ્રાવેલ',
+  timeTravelReset: 'લાઇવ IST પર રીસેટ કરો',
+  accountsTitle: 'ખાતાઓ અને નેટ વર્થ',
+  accountsSubtitle: 'બેંક બેલેન્સ, રોકડ વૉલેટ, ક્રેડિટ કાર્ડ, આંતરિક ટ્રાન્સફર અને સ્ટેટમેન્ટ મેળાપ ટ્રેક કરો.',
+  addAccount: 'ખાતું ઉમેરો',
+  recordTransfer: 'ટ્રાન્સફર',
+  reconcileAccount: 'મેળાપ કરો',
+  billsTitle: 'બિલ અને નિર્ધારિત ચુકવણીઓ',
+  billsSubtitle: 'નિયમિત ઉપયોગિતા બિલ, સોસાયટી ફી અથવા GST ચુકવણી ક્યારેય ચૂકશો નહીં.',
+  addBill: 'બિલ ઉમેરો',
+  goalsTitle: 'બચત લક્ષ્યો',
+  goalsSubtitle: 'ઇમરજન્સી ફંડ, પ્રવાસ ભંડોળ અને મોટા લક્ષ્યોની પ્રગતિ ટ્રેક કરો.',
+  addGoal: 'લક્ષ્ય ઉમેરો',
+  reportsTitle: 'નાણાકીય રિપોર્ટ્સ અને નિકાસ',
+  reportsSubtitle: 'PDF સ્ટેટમેન્ટ, CSV લેજર અને સંપૂર્ણ JSON બેકઅપ ડાઉનલોડ કરો.',
+  downloadPdfReport: 'PDF સ્ટેટમેન્ટ ડાઉનલોડ કરો',
+  bizOverviewTitle: 'વ્યાપાર નાણાકીય સ્થિતિ',
+  bizApprovalsTitle: 'ખર્ચ મંજૂરીઓ અને નિયંત્રણ',
+  bizInvoicesTitle: 'ઇન્વૉઇસ, પ્રાપ્ય અને સંપર્કો',
+  bizTeamTitle: 'ટીમ ભૂમિકાઓ અને ઓડિટ લોગ',
+  commandPalettePlaceholder: 'વ્યવહારો, ક્રિયાઓ અથવા સ્ક્રીન શોધો...',
+  notificationsTitle: 'ચેતવણીઓ અને સૂચનાઓ',
+  demoHubLabel: 'ડેમો હબ',
+  tourNext: 'આગળ',
+  tourBack: 'પાછળ',
+  tourSkip: 'છોડો',
+  tourFinish: 'ટૂર પૂર્ણ કરો',
+  reconcile: 'મેળવણી કરો',
+  whatIfTitle: 'બજેટ પુનઃવિતરણ સિમ્યુલેટર (What-If)',
+  calendarHeatmapLegend: 'શેડિંગ દૈનિક ખર્ચ વિરુદ્ધ સુરક્ષિત મર્યાદા દર્શાવે છે',
+  csvValidatePreview: 'ચકાસો અને પૂર્વાવલોકન',
+  csvConfirmImport: 'આયાતની પુષ્ટિ કરો ({count} પંક્તિઓ)',
+  smartQuickAddLabel: 'સ્માર્ટ ક્વિક-એડ (નેચરલ લેંગ્વેજ)',
+  smartQuickAddPlaceholder: 'ઉદાહરણ: "Swiggy 450 yesterday" અથવા "Uber 320"',
+  smartApply: 'લાગુ કરો',
+  newGoal: 'નવું લક્ષ્ય',
+  addContribution: 'ફાળો ઉમેરો',
+  exportIcs: '.ICS નિકાસ',
+  subscriptionWasteTitle: 'સબ્સ્ક્રિપ્શન વ્યય અને વાર્ષિક અસર',
+  recurringDetectedTitle: 'બિન-સૂચિબદ્ધ નિયમિત ખર્ચ મળ્યા',
+  trackAsSubscription: 'સબ્સ્ક્રિપ્શન તરીકે ટ્રેક કરો',
+  bulkSelected: '{count} પસંદ કરેલ',
+  bulkRecategorize: 'શ્રેણી બદલો',
+  bulkExportSelected: 'પસંદ કરેલ નિકાસ',
+  bulkDelete: 'પસંદ કરેલ કાઢી નાખો',
 };
 
 // Fix minor Devanagari typo in Gujarati demoLoadedToast

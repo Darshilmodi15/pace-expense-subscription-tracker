@@ -15,6 +15,7 @@ export const SubscriptionModal: React.FC = () => {
   const {
     subscriptionModalOpen,
     editingSubscription,
+    subscriptionPrefill,
     closeSubscriptionModal,
     saveSubscription,
     today,
@@ -41,6 +42,17 @@ export const SubscriptionModal: React.FC = () => {
       setCategory(editingSubscription.category);
       setNextRenewalDate(editingSubscription.nextRenewalDate);
       setStatus(editingSubscription.status);
+    } else if (subscriptionPrefill) {
+      setName(subscriptionPrefill.name ?? '');
+      setAmountRaw(
+        subscriptionPrefill.amountPaise
+          ? formatPaiseForInput(subscriptionPrefill.amountPaise)
+          : ''
+      );
+      setCycle(subscriptionPrefill.cycle ?? 'monthly');
+      setCategory(subscriptionPrefill.category ?? 'Bills');
+      setNextRenewalDate(subscriptionPrefill.nextRenewalDate ?? addDays(today, 7));
+      setStatus(subscriptionPrefill.status ?? 'active');
     } else {
       setName('');
       setAmountRaw('');
@@ -50,7 +62,7 @@ export const SubscriptionModal: React.FC = () => {
       setStatus('active');
     }
     setErrors({});
-  }, [subscriptionModalOpen, editingSubscription, today]);
+  }, [subscriptionModalOpen, editingSubscription, subscriptionPrefill, today]);
 
   useEffect(() => {
     if (!subscriptionModalOpen) return;
@@ -99,25 +111,28 @@ export const SubscriptionModal: React.FC = () => {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4 bg-black/60 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4 bg-[#090C14]/65 backdrop-blur-xs"
       role="dialog"
       aria-modal="true"
       aria-labelledby="sub-modal-title"
       onClick={closeSubscriptionModal}
     >
       <div
-        className="w-full sm:max-w-lg rounded-t-3xl sm:rounded-2xl bg-white dark:bg-[#15181E] border border-[#E4E7EC] dark:border-[#252A34] p-6 shadow-2xl max-h-[90vh] overflow-y-auto"
+        className="w-full sm:max-w-lg rounded-t-3xl sm:rounded-2xl bg-white dark:bg-[#111623] border border-[#E6E4DD] dark:border-[#1E293B] p-6 shadow-2xl max-h-[90vh] overflow-y-auto"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between gap-4 pb-4 border-b border-[#E4E7EC] dark:border-[#252A34]">
-          <h2 id="sub-modal-title" className="font-display text-lg font-bold">
+        <div className="flex items-center justify-between gap-4 pb-4 border-b border-[#E6E4DD] dark:border-[#1E293B]">
+          <h2
+            id="sub-modal-title"
+            className="font-display text-lg font-bold text-[#0F172A] dark:text-[#F8FAFC]"
+          >
             {editingSubscription ? t('editSubscriptionTitle') : t('newSubscriptionTitle')}
           </h2>
           <button
             type="button"
             onClick={closeSubscriptionModal}
             aria-label={t('close')}
-            className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-[#6B7280] dark:text-[#9AA3B2] cursor-pointer"
+            className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-[#64748B] hover:text-[#0F172A] dark:hover:text-[#F8FAFC] cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
@@ -125,7 +140,10 @@ export const SubscriptionModal: React.FC = () => {
 
         <form onSubmit={handleSubmit} className="mt-5 space-y-4" noValidate>
           <div>
-            <label htmlFor="sub-name" className="block text-xs font-medium text-[#4B5563] dark:text-[#9AA3B2] mb-1.5">
+            <label
+              htmlFor="sub-name"
+              className="block text-xs font-medium text-[#475569] dark:text-[#94A3B8] mb-1.5"
+            >
               {t('fieldSubName')}
             </label>
             <input
@@ -138,10 +156,10 @@ export const SubscriptionModal: React.FC = () => {
                 if (errors.name) setErrors((p) => ({ ...p, name: '' }));
               }}
               autoFocus
-              className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-[#F6F7F9] dark:bg-[#1C2028] border border-[#E4E7EC] dark:border-[#2C323E] text-sm"
+              className="w-full min-h-[42px] px-3.5 py-2.5 rounded-xl bg-[#F8F7F4] dark:bg-[#171F30] border border-[#E6E4DD] dark:border-[#232F46] text-sm text-[#0F172A] dark:text-[#F8FAFC]"
             />
             {errors.name && (
-              <p role="alert" className="mt-1 text-xs text-rose-600 dark:text-rose-400">
+              <p role="alert" className="mt-1 text-xs text-[#BE123C] dark:text-[#FB7185]">
                 {errors.name}
               </p>
             )}
@@ -149,7 +167,10 @@ export const SubscriptionModal: React.FC = () => {
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label htmlFor="sub-amount" className="block text-xs font-medium text-[#4B5563] dark:text-[#9AA3B2] mb-1.5">
+              <label
+                htmlFor="sub-amount"
+                className="block text-xs font-medium text-[#475569] dark:text-[#94A3B8] mb-1.5"
+              >
                 {t('fieldAmount')}
               </label>
               <input
@@ -162,24 +183,27 @@ export const SubscriptionModal: React.FC = () => {
                   setAmountRaw(e.target.value);
                   if (errors.amount) setErrors((p) => ({ ...p, amount: '' }));
                 }}
-                className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-[#F6F7F9] dark:bg-[#1C2028] border border-[#E4E7EC] dark:border-[#2C323E] font-mono text-base font-semibold tabular-nums"
+                className="w-full min-h-[42px] px-3.5 py-2.5 rounded-xl bg-[#F8F7F4] dark:bg-[#171F30] border border-[#E6E4DD] dark:border-[#232F46] font-mono text-base font-semibold tabular-nums text-[#0F172A] dark:text-[#F8FAFC]"
               />
               {errors.amount && (
-                <p role="alert" className="mt-1 text-xs text-rose-600 dark:text-rose-400">
+                <p role="alert" className="mt-1 text-xs text-[#BE123C] dark:text-[#FB7185]">
                   {errors.amount}
                 </p>
               )}
             </div>
 
             <div>
-              <label htmlFor="sub-cycle" className="block text-xs font-medium text-[#4B5563] dark:text-[#9AA3B2] mb-1.5">
+              <label
+                htmlFor="sub-cycle"
+                className="block text-xs font-medium text-[#475569] dark:text-[#94A3B8] mb-1.5"
+              >
                 {t('fieldCycle')}
               </label>
               <select
                 id="sub-cycle"
                 value={cycle}
                 onChange={(e) => setCycle(e.target.value as BillingCycle)}
-                className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-[#F6F7F9] dark:bg-[#1C2028] border border-[#E4E7EC] dark:border-[#2C323E] text-sm"
+                className="w-full min-h-[42px] px-3.5 py-2.5 rounded-xl bg-[#F8F7F4] dark:bg-[#171F30] border border-[#E6E4DD] dark:border-[#232F46] text-sm text-[#0F172A] dark:text-[#F8FAFC]"
               >
                 <option value="monthly">{t('monthly')}</option>
                 <option value="yearly">{t('yearly')}</option>
@@ -189,14 +213,17 @@ export const SubscriptionModal: React.FC = () => {
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label htmlFor="sub-category" className="block text-xs font-medium text-[#4B5563] dark:text-[#9AA3B2] mb-1.5">
+              <label
+                htmlFor="sub-category"
+                className="block text-xs font-medium text-[#475569] dark:text-[#94A3B8] mb-1.5"
+              >
                 {t('fieldCategory')}
               </label>
               <select
                 id="sub-category"
                 value={category}
                 onChange={(e) => setCategory(e.target.value as ExpenseCategory)}
-                className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-[#F6F7F9] dark:bg-[#1C2028] border border-[#E4E7EC] dark:border-[#2C323E] text-sm"
+                className="w-full min-h-[42px] px-3.5 py-2.5 rounded-xl bg-[#F8F7F4] dark:bg-[#171F30] border border-[#E6E4DD] dark:border-[#232F46] text-sm text-[#0F172A] dark:text-[#F8FAFC]"
               >
                 {EXPENSE_CATEGORIES.map((cat) => (
                   <option key={cat} value={cat}>
@@ -207,7 +234,10 @@ export const SubscriptionModal: React.FC = () => {
             </div>
 
             <div>
-              <label htmlFor="sub-renewal" className="block text-xs font-medium text-[#4B5563] dark:text-[#9AA3B2] mb-1.5">
+              <label
+                htmlFor="sub-renewal"
+                className="block text-xs font-medium text-[#475569] dark:text-[#94A3B8] mb-1.5"
+              >
                 {t('fieldNextRenewal')}
               </label>
               <input
@@ -218,10 +248,10 @@ export const SubscriptionModal: React.FC = () => {
                   setNextRenewalDate(e.target.value);
                   if (errors.nextRenewalDate) setErrors((p) => ({ ...p, nextRenewalDate: '' }));
                 }}
-                className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-[#F6F7F9] dark:bg-[#1C2028] border border-[#E4E7EC] dark:border-[#2C323E] font-mono text-sm"
+                className="w-full min-h-[42px] px-3.5 py-2.5 rounded-xl bg-[#F8F7F4] dark:bg-[#171F30] border border-[#E6E4DD] dark:border-[#232F46] font-mono text-sm text-[#0F172A] dark:text-[#F8FAFC]"
               />
               {errors.nextRenewalDate && (
-                <p role="alert" className="mt-1 text-xs text-rose-600 dark:text-rose-400">
+                <p role="alert" className="mt-1 text-xs text-[#BE123C] dark:text-[#FB7185]">
                   {errors.nextRenewalDate}
                 </p>
               )}
@@ -229,14 +259,17 @@ export const SubscriptionModal: React.FC = () => {
           </div>
 
           <div>
-            <label htmlFor="sub-status" className="block text-xs font-medium text-[#4B5563] dark:text-[#9AA3B2] mb-1.5">
+            <label
+              htmlFor="sub-status"
+              className="block text-xs font-medium text-[#475569] dark:text-[#94A3B8] mb-1.5"
+            >
               {t('fieldStatus')}
             </label>
             <select
               id="sub-status"
               value={status}
               onChange={(e) => setStatus(e.target.value as SubscriptionStatus)}
-              className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-[#F6F7F9] dark:bg-[#1C2028] border border-[#E4E7EC] dark:border-[#2C323E] text-sm"
+              className="w-full min-h-[42px] px-3.5 py-2.5 rounded-xl bg-[#F8F7F4] dark:bg-[#171F30] border border-[#E6E4DD] dark:border-[#232F46] text-sm text-[#0F172A] dark:text-[#F8FAFC]"
             >
               <option value="active">{t('active')}</option>
               <option value="paused">{t('paused')}</option>
@@ -247,13 +280,13 @@ export const SubscriptionModal: React.FC = () => {
             <button
               type="button"
               onClick={closeSubscriptionModal}
-              className="min-h-[44px] px-4 py-2 rounded-xl border border-[#E4E7EC] dark:border-[#2C323E] text-sm font-medium cursor-pointer"
+              className="min-h-[42px] px-4 py-2 rounded-xl border border-[#E6E4DD] dark:border-[#232F46] text-sm font-medium text-[#0F172A] dark:text-[#F8FAFC] cursor-pointer"
             >
               {t('cancel')}
             </button>
             <button
               type="submit"
-              className="min-h-[44px] px-5 py-2 rounded-xl bg-[#0A875D] hover:bg-[#08714D] dark:bg-[#2EE6A6] dark:hover:bg-[#24D396] text-white dark:text-[#062017] text-sm font-semibold cursor-pointer"
+              className="min-h-[42px] px-5 py-2 rounded-xl bg-[#4338CA] hover:bg-[#3730A3] dark:bg-[#6366F1] dark:hover:bg-[#818CF8] text-white text-sm font-semibold cursor-pointer"
             >
               {t('save')}
             </button>

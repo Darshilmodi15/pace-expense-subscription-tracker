@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { X } from 'lucide-react';
+import { Calculator, Sparkles, X } from 'lucide-react';
 import {
   EXPENSE_CATEGORIES,
   type ExpenseCategory,
@@ -7,7 +7,11 @@ import {
   type TransactionType,
 } from '../domain/types';
 import { isValidDateString } from '../domain/dates';
-import { formatPaiseForInput, parseRupeesInput } from '../domain/money';
+import { formatINR, formatPaiseForInput, parseRupeesInput } from '../domain/money';
+import {
+  autoCategorizeIndianMerchant,
+  parseNaturalLanguageTransaction,
+} from '../domain/smartParser';
 import { useApp } from '../contexts/AppContext';
 import { translateCategory } from '../i18n/translations';
 
@@ -15,7 +19,9 @@ export const QuickAddModal: React.FC = () => {
   const {
     quickAddOpen,
     editingTransaction,
+    quickAddPrefill,
     closeQuickAdd,
+    openAffordability,
     saveTransaction,
     recordAccountTransfer,
     workspaceMode,
@@ -31,6 +37,7 @@ export const QuickAddModal: React.FC = () => {
     [state.accounts, workspaceMode]
   );
 
+  const [smartInput, setSmartInput] = useState('');
   const [type, setType] = useState<TransactionType>('expense');
   const [date, setDate] = useState<string>(today);
   const [category, setCategory] = useState<TransactionCategory>('Food');
@@ -43,6 +50,7 @@ export const QuickAddModal: React.FC = () => {
 
   useEffect(() => {
     if (!quickAddOpen) return;
+    setSmartInput('');
     if (editingTransaction) {
       setType(editingTransaction.type);
       setDate(editingTransaction.date);
@@ -54,6 +62,20 @@ export const QuickAddModal: React.FC = () => {
       setTransferToAccountId(
         editingTransaction.transferToAccountId ?? workspaceAccounts[1]?.id ?? ''
       );
+    } else if (quickAddPrefill) {
+      const nextType = quickAddPrefill.type ?? 'expense';
+      setType(nextType);
+      setDate(quickAddPrefill.date ?? today);
+      setCategory(
+        quickAddPrefill.category ?? (nextType === 'income' ? 'Income' : 'Food')
+      );
+      setAmountRaw(
+        quickAddPrefill.amountPaise ? formatPaiseForInput(quickAddPrefill.amountPaise) : ''
+      );
+      setNote(quickAddPrefill.note ?? '');
+      setRecurring(Boolean(quickAddPrefill.recurring));
+      setAccountId(quickAddPrefill.accountId ?? workspaceAccounts[0]?.id ?? '');
+      setTransferToAccountId(workspaceAccounts[1]?.id ?? '');
     } else {
       setType('expense');
       setDate(today);
@@ -65,7 +87,7 @@ export const QuickAddModal: React.FC = () => {
       setTransferToAccountId(workspaceAccounts[1]?.id ?? '');
     }
     setErrors({});
-  }, [quickAddOpen, editingTransaction, today, workspaceAccounts]);
+  }, [quickAddOpen, editingTransaction, quickAddPrefill, today, workspaceAccounts]);
 
   useEffect(() => {
     if (!quickAddOpen) return;
@@ -76,7 +98,24 @@ export const QuickAddModal: React.FC = () => {
     return () => window.removeEventListener('keydown', onKey);
   }, [quickAddOpen, closeQuickAdd]);
 
+  const parsedSmart = useMemo(() => {
+    if (!smartInput.trim()) return null;
+    return parseNaturalLanguageTransaction(smartInput, today);
+  }, [smartInput, today]);
+
   if (!quickAddOpen) return null;
+
+  const applySmartParse = () => {
+    if (!parsedSmart) return;
+    setType(parsedSmart.type);
+    setCategory(parsedSmart.category);
+    setDate(parsedSmart.date);
+    if (parsedSmart.amountPaise) {
+      setAmountRaw(formatPaiseForInput(parsedSmart.amountPaise));
+    }
+    setNote(parsedSmart.note);
+    setErrors({});
+  };
 
   const handleTypeChange = (nextType: TransactionType) => {
     setType(nextType);
@@ -89,6 +128,15 @@ export const QuickAddModal: React.FC = () => {
       setCategory('Food');
     }
     setErrors({});
+  };
+
+  const handleNoteChange = (val: string) => {
+    setNote(val);
+    // Gentle merchant auto-categorization when typing a new expense note
+    if (!editingTransaction && type === 'expense' && val.trim().length >= 3) {
+      const detected = autoCategorizeIndianMerchant(val);
+      if (detected) setCategory(detected);
+    }
   };
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -157,47 +205,115 @@ export const QuickAddModal: React.FC = () => {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4 bg-black/60 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4 bg-[#090C14]/65 backdrop-blur-xs"
       role="dialog"
       aria-modal="true"
       aria-labelledby="tx-modal-title"
       onClick={closeQuickAdd}
     >
       <div
-        className="w-full sm:max-w-lg rounded-t-3xl sm:rounded-2xl bg-white dark:bg-[#15181E] border border-[#E4E7EC] dark:border-[#252A34] p-6 shadow-2xl max-h-[90vh] overflow-y-auto"
+        className="w-full sm:max-w-lg rounded-t-3xl sm:rounded-2xl bg-white dark:bg-[#111623] border border-[#E6E4DD] dark:border-[#1E293B] p-6 shadow-2xl max-h-[90vh] overflow-y-auto"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between gap-4 pb-4 border-b border-[#E4E7EC] dark:border-[#252A34]">
-          <h2
-            id="tx-modal-title"
-            className="font-display text-lg font-bold text-[#10141B] dark:text-[#F3F5F8]"
-          >
-            {editingTransaction ? t('editTransactionTitle') : t('newTransactionTitle')}
-          </h2>
+        <div className="flex items-center justify-between gap-4 pb-4 border-b border-[#E6E4DD] dark:border-[#1E293B]">
+          <div>
+            <h2
+              id="tx-modal-title"
+              className="font-display text-lg font-bold text-[#0F172A] dark:text-[#F8FAFC]"
+            >
+              {editingTransaction ? t('editTransactionTitle') : t('newTransactionTitle')}
+            </h2>
+            {!editingTransaction && workspaceMode === 'personal' && (
+              <button
+                type="button"
+                onClick={() => {
+                  closeQuickAdd();
+                  openAffordability();
+                }}
+                className="mt-0.5 text-xs font-semibold text-[#4338CA] dark:text-[#A5B4FC] hover:underline inline-flex items-center gap-1 cursor-pointer"
+              >
+                <Calculator className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>{t('affordabilityTitle')}</span>
+              </button>
+            )}
+          </div>
           <button
             type="button"
             onClick={closeQuickAdd}
             aria-label={t('close')}
-            className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-[#6B7280] hover:text-[#10141B] dark:text-[#9AA3B2] dark:hover:text-[#F3F5F8] cursor-pointer"
+            className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-[#64748B] hover:text-[#0F172A] dark:hover:text-[#F8FAFC] cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
+        {/* Natural-Language Smart Quick-Add Bar (for new entries) */}
+        {!editingTransaction && (
+          <div className="mt-4 p-3.5 rounded-xl bg-[#EEF2FF]/70 dark:bg-[#171F30] border border-[#4338CA]/20 dark:border-[#6366F1]/30 space-y-2.5">
+            <label
+              htmlFor="smart-nl-input"
+              className="flex items-center gap-1.5 text-xs font-semibold text-[#3730A3] dark:text-[#A5B4FC]"
+            >
+              <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>{t('smartQuickAddLabel')}</span>
+            </label>
+            <div className="flex items-center gap-2">
+              <input
+                id="smart-nl-input"
+                type="text"
+                value={smartInput}
+                onChange={(e) => setSmartInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && parsedSmart?.amountPaise) {
+                    e.preventDefault();
+                    applySmartParse();
+                  }
+                }}
+                placeholder={t('smartQuickAddPlaceholder')}
+                className="flex-1 min-h-[38px] px-3 py-1.5 rounded-lg bg-white dark:bg-[#111623] border border-[#E6E4DD] dark:border-[#232F46] text-xs sm:text-sm text-[#0F172A] dark:text-[#F8FAFC]"
+              />
+              <button
+                type="button"
+                disabled={!parsedSmart || !parsedSmart.amountPaise}
+                onClick={applySmartParse}
+                className="min-h-[38px] px-3 py-1.5 rounded-lg bg-[#4338CA] hover:bg-[#3730A3] dark:bg-[#6366F1] dark:hover:bg-[#818CF8] text-white text-xs font-semibold disabled:opacity-40 cursor-pointer whitespace-nowrap"
+              >
+                {t('smartApply')}
+              </button>
+            </div>
+            {parsedSmart && parsedSmart.amountPaise && (
+              <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono text-[#3730A3] dark:text-[#A5B4FC]">
+                <span className="px-2 py-0.5 rounded-md bg-white dark:bg-[#111623] border border-[#4338CA]/20">
+                  {formatINR(parsedSmart.amountPaise, { lang })}
+                </span>
+                <span className="px-2 py-0.5 rounded-md bg-white dark:bg-[#111623] border border-[#4338CA]/20">
+                  {translateCategory(lang, parsedSmart.category)}
+                </span>
+                <span className="px-2 py-0.5 rounded-md bg-white dark:bg-[#111623] border border-[#4338CA]/20">
+                  {parsedSmart.date}
+                </span>
+                <span className="font-sans truncate max-w-[180px] opacity-85">
+                  “{parsedSmart.note}”
+                </span>
+              </div>
+            )}
+          </div>
+        )}
+
         <form onSubmit={handleSubmit} className="mt-5 space-y-4" noValidate>
           {/* Segmented Type Selector */}
           <div>
-            <span className="block text-xs font-medium text-[#4B5563] dark:text-[#9AA3B2] mb-1.5">
+            <span className="block text-xs font-medium text-[#475569] dark:text-[#94A3B8] mb-1.5">
               {t('fieldType')}
             </span>
-            <div className="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-[#EEF1F5] dark:bg-[#1C2028]">
+            <div className="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-[#F2F1EC] dark:bg-[#171F30]">
               <button
                 type="button"
                 onClick={() => handleTypeChange('expense')}
-                className={`min-h-[40px] rounded-lg text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
+                className={`min-h-[38px] rounded-lg text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
                   type === 'expense'
-                    ? 'bg-white dark:bg-[#2A303C] text-[#10141B] dark:text-[#F3F5F8] shadow-xs'
-                    : 'text-[#6B7280] dark:text-[#9AA3B2]'
+                    ? 'bg-white dark:bg-[#232F46] text-[#0F172A] dark:text-[#F8FAFC] shadow-xs'
+                    : 'text-[#64748B] dark:text-[#94A3B8]'
                 }`}
               >
                 {t('expense')}
@@ -205,10 +321,10 @@ export const QuickAddModal: React.FC = () => {
               <button
                 type="button"
                 onClick={() => handleTypeChange('income')}
-                className={`min-h-[40px] rounded-lg text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
+                className={`min-h-[38px] rounded-lg text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
                   type === 'income'
-                    ? 'bg-white dark:bg-[#2A303C] text-[#0A875D] dark:text-[#2EE6A6] shadow-xs'
-                    : 'text-[#6B7280] dark:text-[#9AA3B2]'
+                    ? 'bg-white dark:bg-[#232F46] text-[#047857] dark:text-[#34D399] shadow-xs'
+                    : 'text-[#64748B] dark:text-[#94A3B8]'
                 }`}
               >
                 {t('income')}
@@ -217,10 +333,10 @@ export const QuickAddModal: React.FC = () => {
                 type="button"
                 disabled={!canTransfer}
                 onClick={() => handleTypeChange('transfer')}
-                className={`min-h-[40px] rounded-lg text-xs sm:text-sm font-semibold transition-colors cursor-pointer disabled:opacity-40 ${
+                className={`min-h-[38px] rounded-lg text-xs sm:text-sm font-semibold transition-colors cursor-pointer disabled:opacity-40 ${
                   type === 'transfer'
-                    ? 'bg-white dark:bg-[#2A303C] text-sky-600 dark:text-sky-400 shadow-xs'
-                    : 'text-[#6B7280] dark:text-[#9AA3B2]'
+                    ? 'bg-white dark:bg-[#232F46] text-[#0EA5E9] dark:text-[#38BDF8] shadow-xs'
+                    : 'text-[#64748B] dark:text-[#94A3B8]'
                 }`}
               >
                 {t('transfer')}
@@ -233,7 +349,7 @@ export const QuickAddModal: React.FC = () => {
             <div>
               <label
                 htmlFor="tx-amount"
-                className="block text-xs font-medium text-[#4B5563] dark:text-[#9AA3B2] mb-1.5"
+                className="block text-xs font-medium text-[#475569] dark:text-[#94A3B8] mb-1.5"
               >
                 {t('fieldAmount')}
               </label>
@@ -248,10 +364,10 @@ export const QuickAddModal: React.FC = () => {
                   if (errors.amount) setErrors((prev) => ({ ...prev, amount: '' }));
                 }}
                 autoFocus
-                className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-[#F6F7F9] dark:bg-[#1C2028] border border-[#E4E7EC] dark:border-[#2C323E] font-mono text-base font-semibold text-[#10141B] dark:text-[#F3F5F8] tabular-nums"
+                className="w-full min-h-[42px] px-3.5 py-2.5 rounded-xl bg-[#F8F7F4] dark:bg-[#171F30] border border-[#E6E4DD] dark:border-[#232F46] font-mono text-base font-semibold text-[#0F172A] dark:text-[#F8FAFC] tabular-nums"
               />
               {errors.amount && (
-                <p role="alert" className="mt-1 text-xs text-rose-600 dark:text-rose-400">
+                <p role="alert" className="mt-1 text-xs text-[#BE123C] dark:text-[#FB7185]">
                   {errors.amount}
                 </p>
               )}
@@ -261,7 +377,7 @@ export const QuickAddModal: React.FC = () => {
             <div>
               <label
                 htmlFor="tx-date"
-                className="block text-xs font-medium text-[#4B5563] dark:text-[#9AA3B2] mb-1.5"
+                className="block text-xs font-medium text-[#475569] dark:text-[#94A3B8] mb-1.5"
               >
                 {t('fieldDate')}
               </label>
@@ -273,10 +389,10 @@ export const QuickAddModal: React.FC = () => {
                   setDate(e.target.value);
                   if (errors.date) setErrors((prev) => ({ ...prev, date: '' }));
                 }}
-                className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-[#F6F7F9] dark:bg-[#1C2028] border border-[#E4E7EC] dark:border-[#2C323E] font-mono text-sm text-[#10141B] dark:text-[#F3F5F8]"
+                className="w-full min-h-[42px] px-3.5 py-2.5 rounded-xl bg-[#F8F7F4] dark:bg-[#171F30] border border-[#E6E4DD] dark:border-[#232F46] font-mono text-sm text-[#0F172A] dark:text-[#F8FAFC]"
               />
               {errors.date && (
-                <p role="alert" className="mt-1 text-xs text-rose-600 dark:text-rose-400">
+                <p role="alert" className="mt-1 text-xs text-[#BE123C] dark:text-[#FB7185]">
                   {errors.date}
                 </p>
               )}
@@ -288,7 +404,7 @@ export const QuickAddModal: React.FC = () => {
               <div>
                 <label
                   htmlFor="tx-from-account"
-                  className="block text-xs font-medium text-[#4B5563] dark:text-[#9AA3B2] mb-1.5"
+                  className="block text-xs font-medium text-[#475569] dark:text-[#94A3B8] mb-1.5"
                 >
                   From Account
                 </label>
@@ -299,7 +415,7 @@ export const QuickAddModal: React.FC = () => {
                     setAccountId(e.target.value);
                     setErrors((prev) => ({ ...prev, transfer: '' }));
                   }}
-                  className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-[#F6F7F9] dark:bg-[#1C2028] border border-[#E4E7EC] dark:border-[#2C323E] text-sm text-[#10141B] dark:text-[#F3F5F8]"
+                  className="w-full min-h-[42px] px-3.5 py-2.5 rounded-xl bg-[#F8F7F4] dark:bg-[#171F30] border border-[#E6E4DD] dark:border-[#232F46] text-sm text-[#0F172A] dark:text-[#F8FAFC]"
                 >
                   {workspaceAccounts.map((acc) => (
                     <option key={acc.id} value={acc.id}>
@@ -311,7 +427,7 @@ export const QuickAddModal: React.FC = () => {
               <div>
                 <label
                   htmlFor="tx-to-account"
-                  className="block text-xs font-medium text-[#4B5563] dark:text-[#9AA3B2] mb-1.5"
+                  className="block text-xs font-medium text-[#475569] dark:text-[#94A3B8] mb-1.5"
                 >
                   To Account
                 </label>
@@ -322,7 +438,7 @@ export const QuickAddModal: React.FC = () => {
                     setTransferToAccountId(e.target.value);
                     setErrors((prev) => ({ ...prev, transfer: '' }));
                   }}
-                  className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-[#F6F7F9] dark:bg-[#1C2028] border border-[#E4E7EC] dark:border-[#2C323E] text-sm text-[#10141B] dark:text-[#F3F5F8]"
+                  className="w-full min-h-[42px] px-3.5 py-2.5 rounded-xl bg-[#F8F7F4] dark:bg-[#171F30] border border-[#E6E4DD] dark:border-[#232F46] text-sm text-[#0F172A] dark:text-[#F8FAFC]"
                 >
                   {workspaceAccounts.map((acc) => (
                     <option key={acc.id} value={acc.id}>
@@ -332,7 +448,7 @@ export const QuickAddModal: React.FC = () => {
                 </select>
               </div>
               {errors.transfer && (
-                <p role="alert" className="sm:col-span-2 text-xs text-rose-600 dark:text-rose-400">
+                <p role="alert" className="sm:col-span-2 text-xs text-[#BE123C] dark:text-[#FB7185]">
                   {errors.transfer}
                 </p>
               )}
@@ -343,7 +459,7 @@ export const QuickAddModal: React.FC = () => {
               <div>
                 <label
                   htmlFor="tx-category"
-                  className="block text-xs font-medium text-[#4B5563] dark:text-[#9AA3B2] mb-1.5"
+                  className="block text-xs font-medium text-[#475569] dark:text-[#94A3B8] mb-1.5"
                 >
                   {t('fieldCategory')}
                 </label>
@@ -352,7 +468,7 @@ export const QuickAddModal: React.FC = () => {
                   value={category}
                   disabled={type === 'income'}
                   onChange={(e) => setCategory(e.target.value as TransactionCategory)}
-                  className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-[#F6F7F9] dark:bg-[#1C2028] border border-[#E4E7EC] dark:border-[#2C323E] text-sm text-[#10141B] dark:text-[#F3F5F8] disabled:opacity-70"
+                  className="w-full min-h-[42px] px-3.5 py-2.5 rounded-xl bg-[#F8F7F4] dark:bg-[#171F30] border border-[#E6E4DD] dark:border-[#232F46] text-sm text-[#0F172A] dark:text-[#F8FAFC] disabled:opacity-70"
                 >
                   {type === 'income' ? (
                     <option value="Income">{translateCategory(lang, 'Income')}</option>
@@ -365,7 +481,7 @@ export const QuickAddModal: React.FC = () => {
                   )}
                 </select>
                 {errors.category && (
-                  <p role="alert" className="mt-1 text-xs text-rose-600 dark:text-rose-400">
+                  <p role="alert" className="mt-1 text-xs text-[#BE123C] dark:text-[#FB7185]">
                     {errors.category}
                   </p>
                 )}
@@ -376,7 +492,7 @@ export const QuickAddModal: React.FC = () => {
                 <div>
                   <label
                     htmlFor="tx-account"
-                    className="block text-xs font-medium text-[#4B5563] dark:text-[#9AA3B2] mb-1.5"
+                    className="block text-xs font-medium text-[#475569] dark:text-[#94A3B8] mb-1.5"
                   >
                     Account
                   </label>
@@ -384,7 +500,7 @@ export const QuickAddModal: React.FC = () => {
                     id="tx-account"
                     value={accountId}
                     onChange={(e) => setAccountId(e.target.value)}
-                    className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-[#F6F7F9] dark:bg-[#1C2028] border border-[#E4E7EC] dark:border-[#2C323E] text-sm text-[#10141B] dark:text-[#F3F5F8]"
+                    className="w-full min-h-[42px] px-3.5 py-2.5 rounded-xl bg-[#F8F7F4] dark:bg-[#171F30] border border-[#E6E4DD] dark:border-[#232F46] text-sm text-[#0F172A] dark:text-[#F8FAFC]"
                   >
                     <option value="">Unassigned</option>
                     {workspaceAccounts.map((acc) => (
@@ -402,7 +518,7 @@ export const QuickAddModal: React.FC = () => {
           <div>
             <label
               htmlFor="tx-note"
-              className="block text-xs font-medium text-[#4B5563] dark:text-[#9AA3B2] mb-1.5"
+              className="block text-xs font-medium text-[#475569] dark:text-[#94A3B8] mb-1.5"
             >
               {t('fieldNote')}
             </label>
@@ -413,26 +529,26 @@ export const QuickAddModal: React.FC = () => {
                 type === 'transfer' ? 'e.g. Monthly savings sweep' : t('fieldNotePlaceholder')
               }
               value={note}
-              onChange={(e) => setNote(e.target.value)}
+              onChange={(e) => handleNoteChange(e.target.value)}
               maxLength={140}
-              className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-[#F6F7F9] dark:bg-[#1C2028] border border-[#E4E7EC] dark:border-[#2C323E] text-sm text-[#10141B] dark:text-[#F3F5F8]"
+              className="w-full min-h-[42px] px-3.5 py-2.5 rounded-xl bg-[#F8F7F4] dark:bg-[#171F30] border border-[#E6E4DD] dark:border-[#232F46] text-sm text-[#0F172A] dark:text-[#F8FAFC]"
             />
           </div>
 
           {/* Recurring checkbox (only for expense/income) */}
           {type !== 'transfer' && (
-            <label className="flex items-start gap-3 p-3 rounded-xl bg-[#F6F7F9] dark:bg-[#1C2028] border border-[#E4E7EC] dark:border-[#252A34] cursor-pointer">
+            <label className="flex items-start gap-3 p-3 rounded-xl bg-[#F8F7F4] dark:bg-[#171F30] border border-[#E6E4DD] dark:border-[#232F46] cursor-pointer">
               <input
                 type="checkbox"
                 checked={recurring}
                 onChange={(e) => setRecurring(e.target.checked)}
-                className="mt-0.5 w-4 h-4 accent-[#0A875D] dark:accent-[#2EE6A6]"
+                className="mt-0.5 w-4 h-4 accent-[#4338CA] dark:accent-[#6366F1]"
               />
               <div>
-                <span className="text-sm font-medium block text-[#10141B] dark:text-[#F3F5F8]">
+                <span className="text-sm font-medium block text-[#0F172A] dark:text-[#F8FAFC]">
                   {t('fieldRecurring')}
                 </span>
-                <span className="text-xs text-[#6B7280] dark:text-[#848E9F] leading-snug block mt-0.5">
+                <span className="text-xs text-[#64748B] dark:text-[#94A3B8] leading-snug block mt-0.5">
                   {t('fieldRecurringHelp')}
                 </span>
               </div>
@@ -443,13 +559,13 @@ export const QuickAddModal: React.FC = () => {
             <button
               type="button"
               onClick={closeQuickAdd}
-              className="min-h-[44px] px-4 py-2 rounded-xl border border-[#E4E7EC] dark:border-[#2C323E] text-sm font-medium hover:bg-[#EEF1F5] dark:hover:bg-[#1E232D] transition-colors cursor-pointer"
+              className="min-h-[42px] px-4 py-2 rounded-xl border border-[#E6E4DD] dark:border-[#232F46] text-sm font-medium text-[#0F172A] dark:text-[#F8FAFC] hover:bg-[#F2F1EC] dark:hover:bg-[#171F30] transition-colors cursor-pointer"
             >
               {t('cancel')}
             </button>
             <button
               type="submit"
-              className="min-h-[44px] px-5 py-2 rounded-xl bg-[#0A875D] hover:bg-[#08714D] dark:bg-[#2EE6A6] dark:hover:bg-[#24D396] text-white dark:text-[#062017] text-sm font-semibold transition-colors cursor-pointer"
+              className="min-h-[42px] px-5 py-2 rounded-xl bg-[#4338CA] hover:bg-[#3730A3] dark:bg-[#6366F1] dark:hover:bg-[#818CF8] text-white text-sm font-semibold transition-colors cursor-pointer"
             >
               {t('save')}
             </button>

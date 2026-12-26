@@ -1,952 +1,792 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   ArrowRight,
-  ArrowUpRight,
   Building2,
-  Check,
-  ChevronDown,
-  FileText,
-  Landmark,
-  Lock,
-  PieChart,
-  Repeat,
+  CalendarClock,
+  CheckCircle2,
+  Compass,
+  Gauge,
+  Globe,
+  Moon,
+  Play,
   ShieldCheck,
-  Target,
+  Sun,
+  TrendingUp,
   User,
   Wallet,
 } from 'lucide-react';
-import type { PlanId, WorkspaceMode } from '../domain/types';
-import { PLAN_DEFINITIONS } from '../domain/entitlements';
-import { formatINR } from '../domain/money';
 import { useApp } from '../contexts/AppContext';
 import { PaceLogo } from './PaceLogo';
-import { LegalModal, type LegalDocKey } from './LegalModal';
-import { AuthOnboardingModal } from './AuthOnboardingModal';
+import { formatINR } from '../domain/money';
+import { calculateSafeToSpend } from '../domain/budgets';
+import { calculateMonthEndForecast } from '../domain/forecast';
+import { calculateBusinessSummary } from '../domain/business';
+import { getUpcomingOrOverdueRenewals } from '../domain/subscriptions';
+import { calculateAnalytics } from '../domain/analytics';
+import type { LanguageCode } from '../domain/types';
 
-const FAQ_ITEMS = [
-  {
-    q: 'How is PACE different from a basic expense tracker?',
-    a: 'PACE is built around forward-looking decisions: Safe-to-Spend daily guidance, dynamic carry-over budgets, zero-double-counting month-end forecasting (A + B + C), subscription renewal protection, accounts reconciliation, savings goals, downloadable PDF statements, and a dedicated Business workspace with role-based expense approvals.',
-  },
-  {
-    q: 'Does PACE work for both personal finance and growing businesses?',
-    a: 'Yes. Switch between Personal and Business workspaces from the top bar at any time. Transactions, accounts, budgets, search results, and financial reports stay strictly separated per workspace.',
-  },
-  {
-    q: 'Where is my data stored in this preview release?',
-    a: 'In this Demo-ready preview, all data is stored locally in your browser using versioned, schema-validated localStorage. You can export JSON backups, CSV files, and branded PDF reports at any time. Cloud multi-tenant PostgreSQL sync and SSO authentication are part of the production roadmap.',
-  },
-  {
-    q: 'How does PACE prevent double-counting transfers, goals, and subscriptions?',
-    a: 'Internal account transfers adjust account balances without inflating income or expenses. Savings goal contributions are tracked independently of ordinary spending. Marking a subscription paid creates one linked recurring expense and immediately removes that renewal from pending forecast commitments.',
-  },
-  {
-    q: 'Are Hindi and Gujarati supported across the workspace?',
-    a: 'Yes. Switch between English, Hindi (हिन्दी), and Gujarati (ગુજરાતી), plus Light/Dark/System themes and four text sizes directly from the persistent top bar.',
-  },
+interface LandingPageProps {
+  onOpenAuth: (mode: 'signin' | 'signup') => void;
+  onOpenLegal: (doc: 'privacy' | 'terms' | 'security') => void;
+}
+
+const LANG_OPTIONS: Array<{ code: LanguageCode; label: string }> = [
+  { code: 'en', label: 'EN' },
+  { code: 'hi', label: 'हि' },
+  { code: 'gu', label: 'ગુ' },
 ];
 
-export const LandingPage: React.FC = () => {
+export const LandingPage: React.FC<LandingPageProps> = ({ onOpenAuth, onOpenLegal }) => {
   const {
     state,
-    safeToSpend,
-    forecast,
-    analytics,
-    accountsOverview,
-    businessSummary,
-    monthlyBurnPaise,
+    today,
+    resolvedTheme,
+    setTheme,
+    setLanguage,
     enterWorkspace,
-    setPlanPreview,
-    completeOnboarding,
+    startTour,
+    applyScenarioPreset,
+    t,
   } = useApp();
 
-  const [previewMode, setPreviewMode] = useState<WorkspaceMode>('personal');
-  const [annualBilling, setAnnualBilling] = useState(true);
-  const [openFaqIndex, setOpenFaqIndex] = useState<number | null>(0);
-  const [legalDoc, setLegalDoc] = useState<LegalDocKey | null>(null);
-  const [authModalOpen, setAuthModalOpen] = useState(false);
-  const [authInitialMode, setAuthInitialMode] = useState<'signin' | 'signup' | 'onboarding'>('signin');
+  const [previewMode, setPreviewMode] = useState<'personal' | 'business'>('personal');
+  const lang = state.preferences.language;
 
-  // Contact / Enterprise enquiry form
-  const [contactName, setContactName] = useState('');
-  const [contactEmail, setContactEmail] = useState('');
-  const [contactType, setContactType] = useState<'personal_pro' | 'business' | 'enterprise'>('business');
-  const [contactMessage, setContactMessage] = useState('');
-  const [contactError, setContactError] = useState<string | null>(null);
-  const [contactSubmitted, setContactSubmitted] = useState(false);
+  // Strictly isolated Personal & Business live preview computations (zero cross-workspace leakage!)
+  const personalPreview = useMemo(() => {
+    const personalTxs = state.transactions.filter(
+      (tx) => (tx.workspace ?? 'personal') === 'personal'
+    );
+    const safe = calculateSafeToSpend(
+      personalTxs,
+      state.subscriptions,
+      state.budgets,
+      today,
+      today
+    );
+    const forecast = calculateMonthEndForecast(
+      personalTxs,
+      state.subscriptions,
+      state.budgets,
+      today
+    );
+    const renewals = getUpcomingOrOverdueRenewals(
+      state.subscriptions,
+      today,
+      personalTxs
+    );
+    const usedPct =
+      safe.availableBudgetPaise && safe.availableBudgetPaise > 0
+        ? Math.min(100, Math.round((safe.spentThisMonthPaise / safe.availableBudgetPaise) * 100))
+        : 0;
 
-  const handleContactSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!contactName.trim() || !contactEmail.includes('@')) {
-      setContactError('Please enter your name and a valid work or personal email.');
-      return;
-    }
-    setContactError(null);
-    setContactSubmitted(true);
-  };
+    return { safe, forecast, renewals, usedPct };
+  }, [state.transactions, state.subscriptions, state.budgets, today]);
 
-  const handlePlanCta = (planId: PlanId) => {
-    if (planId === 'enterprise') {
-      const el = document.getElementById('contact');
-      el?.scrollIntoView({ behavior: 'smooth' });
-      setContactType('enterprise');
-      return;
-    }
-    setPlanPreview(planId);
-    enterWorkspace(planId === 'business' ? 'business' : 'personal');
-  };
+  const businessPreview = useMemo(() => {
+    const bizTxs = state.transactions.filter((tx) => tx.workspace === 'business');
+    const summary = calculateBusinessSummary(state.business, today);
+    const analytics = calculateAnalytics(bizTxs, today, 6, today);
+    const forecast = calculateMonthEndForecast(bizTxs, [], state.business.budgets, today);
+    return { summary, analytics, forecast };
+  }, [state.transactions, state.business, today]);
 
-  // Sparkline points from real 6-month trend
-  const trendPoints = analytics.monthlyTrend;
-  const maxTrendVal = Math.max(
-    1,
-    ...trendPoints.flatMap((p) => [p.incomePaise, p.expensePaise])
-  );
+  const ringRadius = 46;
+  const ringCircumference = 2 * Math.PI * ringRadius;
+  const ringOffset =
+    ringCircumference - (Math.min(100, personalPreview.usedPct) / 100) * ringCircumference;
 
   return (
-    <div className="min-h-screen bg-[#0D0F12] text-[#F3F5F8] selection:bg-[#2EE6A6]/30 selection:text-[#E8FFF6]">
-      {/* Compact 3-zone top bar */}
-      <header className="sticky top-0 z-40 border-b border-white/8 bg-[#0D0F12]/90 backdrop-blur-md">
-        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
-          <a href="#top" className="focus:outline-none">
+    <div className="min-h-screen bg-[#F8F7F4] dark:bg-[#090C14] text-[#0F172A] dark:text-[#F8FAFC] transition-colors">
+      {/* Sticky Dual-Theme Navigation Bar */}
+      <header className="sticky top-0 z-30 border-b border-[#E6E4DD] dark:border-[#1E293B] bg-[#F8F7F4]/92 dark:bg-[#090C14]/92 backdrop-blur-md">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-6 shrink-0">
             <PaceLogo size="md" />
-          </a>
+            <nav className="hidden lg:flex items-center gap-6 text-sm font-medium text-[#475569] dark:text-[#94A3B8]">
+              <a
+                href="#features"
+                className="hover:text-[#0F172A] dark:hover:text-[#F8FAFC] transition-colors whitespace-nowrap"
+              >
+                {t('landingNavFeatures')}
+              </a>
+              <a
+                href="#how-it-works"
+                className="hover:text-[#0F172A] dark:hover:text-[#F8FAFC] transition-colors whitespace-nowrap"
+              >
+                {t('landingNavHowItWorks')}
+              </a>
+              <a
+                href="#business-controls"
+                className="hover:text-[#0F172A] dark:hover:text-[#F8FAFC] transition-colors whitespace-nowrap"
+              >
+                {t('landingNavBusiness')}
+              </a>
+            </nav>
+          </div>
 
-          <nav aria-label="Marketing navigation" className="hidden items-center gap-7 md:flex">
-            <a
-              href="#features"
-              className="whitespace-nowrap text-sm font-medium text-[#A4B0C2] transition hover:text-white"
+          <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+            {/* Instant Language Switcher */}
+            <div
+              className="hidden sm:inline-flex items-center rounded-lg border border-[#E6E4DD] dark:border-[#1E293B] bg-white dark:bg-[#111623] p-0.5"
+              role="group"
+              aria-label={t('languageLabel')}
             >
-              Features
-            </a>
-            <a
-              href="#business"
-              className="whitespace-nowrap text-sm font-medium text-[#A4B0C2] transition hover:text-white"
-            >
-              Business
-            </a>
-            <a
-              href="#pricing"
-              className="whitespace-nowrap text-sm font-medium text-[#A4B0C2] transition hover:text-white"
-            >
-              Pricing
-            </a>
-            <a
-              href="#faq"
-              className="whitespace-nowrap text-sm font-medium text-[#A4B0C2] transition hover:text-white"
-            >
-              FAQ
-            </a>
-          </nav>
+              {LANG_OPTIONS.map((opt) => (
+                <button
+                  key={opt.code}
+                  type="button"
+                  onClick={() => setLanguage(opt.code)}
+                  className={`px-2 py-1 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
+                    lang === opt.code
+                      ? 'bg-[#EEF2FF] dark:bg-[#6366F1]/20 text-[#3730A3] dark:text-[#A5B4FC]'
+                      : 'text-[#64748B] dark:text-[#94A3B8] hover:text-[#0F172A] dark:hover:text-[#F8FAFC]'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
 
-          <div className="flex items-center gap-2.5 shrink-0">
+            {/* Instant Light / Dark Theme Switcher */}
             <button
               type="button"
-              onClick={() => {
-                setAuthInitialMode('signin');
-                setAuthModalOpen(true);
-              }}
-              className="hidden whitespace-nowrap shrink-0 rounded-xl px-3.5 py-2 text-sm font-semibold text-[#CBD5E1] transition hover:bg-white/6 hover:text-white sm:inline-flex"
+              onClick={() => setTheme(resolvedTheme === 'dark' ? 'light' : 'dark')}
+              aria-label={resolvedTheme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 min-h-[38px] rounded-lg border border-[#E6E4DD] dark:border-[#1E293B] bg-white dark:bg-[#111623] text-xs font-semibold text-[#475569] dark:text-[#CBD5E1] hover:border-[#CBD5E1] dark:hover:border-[#334155] transition-colors cursor-pointer whitespace-nowrap"
             >
-              Sign In
+              {resolvedTheme === 'dark' ? (
+                <>
+                  <Sun className="w-3.5 h-3.5 text-[#FBBF24]" />
+                  <span className="hidden md:inline">{t('themeLight')}</span>
+                </>
+              ) : (
+                <>
+                  <Moon className="w-3.5 h-3.5 text-[#4338CA]" />
+                  <span className="hidden md:inline">{t('themeDark')}</span>
+                </>
+              )}
             </button>
+
             <button
               type="button"
-              onClick={() => enterWorkspace('personal')}
-              className="inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 rounded-xl bg-[#2EE6A6] px-4 py-2 text-sm font-bold text-[#071510] shadow-sm transition hover:bg-[#49EEB5]"
+              onClick={() => startTour(false)}
+              className="hidden md:inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] rounded-lg border border-[#E6E4DD] dark:border-[#232F46] bg-white dark:bg-[#111623] text-xs font-semibold text-[#0F172A] dark:text-[#F8FAFC] hover:bg-[#F2F1EC] dark:hover:bg-[#171F30] transition-colors cursor-pointer whitespace-nowrap"
             >
-              <span>Launch Live Demo</span>
-              <ArrowUpRight className="h-4 w-4" />
+              <Compass className="w-3.5 h-3.5 text-[#4338CA] dark:text-[#818CF8]" />
+              {t('landingStartTour')}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => enterWorkspace('personal', 'overview')}
+              className="inline-flex items-center gap-1.5 px-3.5 sm:px-4 py-2 min-h-[38px] rounded-lg bg-[#4338CA] hover:bg-[#3730A3] dark:bg-[#6366F1] dark:hover:bg-[#818CF8] text-white text-xs font-semibold shadow-sm transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <span>{t('landingLaunchApp')}</span>
+              <ArrowRight className="w-3.5 h-3.5" />
             </button>
           </div>
         </div>
       </header>
 
-      {/* HERO SECTION */}
-      <section
-        id="top"
-        className="relative overflow-hidden border-b border-white/8"
-        style={{
-          background:
-            'radial-gradient(ellipse 70% 55% at 50% -10%, rgba(20, 184, 129, 0.22), rgba(13, 15, 18, 0) 70%)',
-        }}
-      >
-        <div className="mx-auto max-w-7xl px-4 pb-16 pt-12 sm:px-6 lg:px-8 lg:pb-24 lg:pt-16">
-          <div className="mx-auto max-w-3xl text-center">
-            <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[#2EE6A6]">
-              Personal &amp; Business Financial Management · INR Native
+      {/* Hero Section */}
+      <main>
+        <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-10 pb-14 lg:pt-16 lg:pb-20">
+          <div className="max-w-3xl mx-auto text-center space-y-5">
+            <p className="text-xs sm:text-sm font-medium text-[#4338CA] dark:text-[#A5B4FC]">
+              100% Local-First · INR Integer Paise · EN / हिन्दी / ગુજરાતી
             </p>
-            <h1 className="mt-4 font-display text-4xl font-extrabold tracking-tight text-white sm:text-5xl lg:text-6xl lg:leading-[1.06]">
-              Your money.{' '}
-              <span className="text-[#2EE6A6]">Your momentum.</span>
+            <h1 className="font-display text-3xl sm:text-5xl lg:text-[3.4rem] font-extrabold tracking-tight leading-[1.08] text-[#0F172A] dark:text-[#F8FAFC]">
+              {t('landingHeroHeadline')}
             </h1>
-            <p className="mx-auto mt-5 max-w-2xl text-base leading-relaxed text-[#A4B0C2] sm:text-lg">
-              Understand your cash flow, control carry-over budgets, catch forgotten subscriptions
-              before they charge, and run business expense approvals from one calm workspace.
+            <p className="text-base sm:text-lg text-[#475569] dark:text-[#94A3B8] max-w-2xl mx-auto leading-relaxed">
+              {t('landingHeroSubhead')}
             </p>
 
-            <div className="mt-8 flex flex-wrap items-center justify-center gap-3.5">
+            {/* Primary & Secondary CTAs */}
+            <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
               <button
                 type="button"
-                onClick={() => enterWorkspace('personal')}
-                className="inline-flex items-center gap-2 whitespace-nowrap shrink-0 rounded-xl bg-[#2EE6A6] px-6 py-3.5 text-sm font-bold text-[#071510] transition hover:bg-[#49EEB5]"
+                onClick={() => enterWorkspace('personal', 'overview')}
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3.5 min-h-[48px] rounded-xl bg-[#4338CA] hover:bg-[#3730A3] dark:bg-[#6366F1] dark:hover:bg-[#818CF8] text-white text-sm font-semibold shadow-md transition-colors cursor-pointer"
               >
-                <span>Explore Live Demo</span>
-                <ArrowRight className="h-4 w-4" />
+                <span>{t('landingHeroPrimaryCta')}</span>
+                <ArrowRight className="w-4 h-4" />
               </button>
               <button
                 type="button"
-                onClick={() => enterWorkspace('business')}
-                className="inline-flex items-center gap-2 whitespace-nowrap shrink-0 rounded-xl border border-white/15 bg-white/5 px-6 py-3.5 text-sm font-semibold text-white transition hover:bg-white/10"
+                onClick={() => startTour(false)}
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-3.5 min-h-[48px] rounded-xl border border-[#CBD5E1] dark:border-[#232F46] bg-white dark:bg-[#111623] text-[#0F172A] dark:text-[#F8FAFC] hover:bg-[#F2F1EC] dark:hover:bg-[#171F30] text-sm font-semibold transition-colors cursor-pointer"
               >
-                <Building2 className="h-4 w-4 text-[#2EE6A6]" />
-                <span>Open Business Workspace</span>
+                <Play className="w-4 h-4 text-[#4338CA] dark:text-[#818CF8]" />
+                <span>{t('landingHeroSecondaryCta')}</span>
               </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setAuthInitialMode('onboarding');
-                  setAuthModalOpen(true);
-                }}
-                className="inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 rounded-xl px-4 py-3.5 text-sm font-semibold text-[#A4B0C2] transition hover:text-white"
-              >
-                <span>Guided Setup</span>
-              </button>
+            </div>
+
+            {/* Instant Sandbox Scenario Bar */}
+            <div className="pt-4 flex flex-wrap items-center justify-center gap-2">
+              <span className="text-xs font-medium text-[#64748B] dark:text-[#94A3B8] mr-1">
+                {t('landingScenarioLabel')}
+              </span>
+              {(
+                [
+                  { id: 'healthy', label: t('scenarioHealthy') },
+                  { id: 'overspend', label: t('scenarioOverspend') },
+                  { id: 'renewal_storm', label: t('scenarioRenewalStorm') },
+                  { id: 'business_approvals', label: t('scenarioBusinessApprovals') },
+                ] as const
+              ).map((sc) => (
+                <button
+                  key={sc.id}
+                  type="button"
+                  onClick={() => applyScenarioPreset(sc.id, true)}
+                  className="px-3 py-1.5 min-h-[36px] rounded-lg border border-[#E6E4DD] dark:border-[#1E293B] bg-white dark:bg-[#111623] hover:border-[#4338CA] dark:hover:border-[#6366F1] text-xs font-semibold text-[#475569] dark:text-[#CBD5E1] hover:text-[#4338CA] dark:hover:text-[#A5B4FC] transition-colors cursor-pointer"
+                >
+                  {sc.label}
+                </button>
+              ))}
             </div>
           </div>
 
-          {/* Interactive Live Product Showcase Stage (driven by real computed state) */}
-          <div className="mt-12 rounded-2xl border border-white/10 bg-[#13171E]/95 p-4 shadow-2xl sm:p-6">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/8 pb-4">
-              <div className="flex items-center gap-3">
-                <PaceLogo size="sm" showWordmark />
-                <span className="text-xs text-[#8E99AA]">
-                  Live interactive preview · Real calculations from local workspace
+          {/* Live Interactive 3-Column Preview Window (Strictly Workspace-Isolated) */}
+          <div className="mt-10 lg:mt-14 pace-card rounded-2xl overflow-hidden">
+            {/* Preview Window Toolbar */}
+            <div className="flex flex-wrap items-center justify-between gap-3 px-4 sm:px-6 py-3.5 border-b border-[#E6E4DD] dark:border-[#1E293B] bg-[#F2F1EC]/70 dark:bg-[#171F30]/80">
+              <div className="flex items-center gap-2 text-xs text-[#64748B] dark:text-[#94A3B8]">
+                <span className="font-semibold text-[#0F172A] dark:text-[#F8FAFC]">
+                  Live Workspace Preview
                 </span>
+                <span>·</span>
+                <span className="font-mono">{today} (IST)</span>
               </div>
-              <div className="flex items-center gap-1 rounded-xl bg-[#0B0E13] p-1">
+
+              <div
+                className="inline-flex items-center p-1 rounded-lg bg-[#E6E4DD]/70 dark:bg-[#090C14]"
+                role="tablist"
+                aria-label="Workspace preview mode"
+              >
                 <button
                   type="button"
+                  role="tab"
+                  aria-selected={previewMode === 'personal'}
                   onClick={() => setPreviewMode('personal')}
-                  className={`flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
                     previewMode === 'personal'
-                      ? 'bg-[#2EE6A6] text-[#071510]'
-                      : 'text-[#9AA5B5] hover:text-white'
+                      ? 'bg-white dark:bg-[#111623] text-[#0F172A] dark:text-[#F8FAFC] shadow-xs'
+                      : 'text-[#64748B] dark:text-[#94A3B8]'
                   }`}
                 >
-                  <User className="h-3.5 w-3.5" />
-                  <span>Personal View</span>
+                  <User className="w-3.5 h-3.5" />
+                  {t('personalWorkspace')}
                 </button>
                 <button
                   type="button"
+                  role="tab"
+                  aria-selected={previewMode === 'business'}
                   onClick={() => setPreviewMode('business')}
-                  className={`flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
                     previewMode === 'business'
-                      ? 'bg-[#2EE6A6] text-[#071510]'
-                      : 'text-[#9AA5B5] hover:text-white'
+                      ? 'bg-white dark:bg-[#111623] text-[#0F172A] dark:text-[#F8FAFC] shadow-xs'
+                      : 'text-[#64748B] dark:text-[#94A3B8]'
                   }`}
                 >
-                  <Building2 className="h-3.5 w-3.5" />
-                  <span>Business View</span>
+                  <Building2 className="w-3.5 h-3.5" />
+                  {t('businessWorkspace')}
                 </button>
               </div>
             </div>
 
+            {/* Preview Content Grid */}
             {previewMode === 'personal' ? (
-              <div className="mt-5 grid gap-4 lg:grid-cols-12">
-                {/* Focal Safe-to-Spend panel */}
-                <div className="rounded-xl border border-emerald-400/20 bg-gradient-to-br from-[#0F241D] via-[#121C1B] to-[#13171E] p-5 lg:col-span-5">
-                  <div className="text-xs font-semibold uppercase tracking-wider text-[#2EE6A6]">
-                    Safe to Spend Today
+              <div className="p-5 sm:p-7 grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+                {/* Col 1: Safe-to-Spend SVG Ring Gauge */}
+                <div className="lg:col-span-4 flex flex-col justify-between p-5 rounded-xl bg-[#F8F7F4] dark:bg-[#090C14] border border-[#E6E4DD] dark:border-[#1E293B]">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-semibold text-[#64748B] dark:text-[#94A3B8]">
+                      {t('safeToSpendTitle')}
+                    </span>
+                    <span className="text-xs font-mono text-[#047857] dark:text-[#34D399]">
+                      {t('daysLeftLabel', { days: personalPreview.safe.daysLeftIncludingToday })}
+                    </span>
                   </div>
-                  <div className="mt-2 font-mono text-3xl font-bold tabular-nums text-white sm:text-4xl">
-                    {safeToSpend.dailyPaise !== null
-                      ? formatINR(safeToSpend.dailyPaise)
-                      : 'Set Budget'}
-                    <span className="ml-1.5 text-sm font-normal text-[#9AA5B5]">/ day</span>
-                  </div>
-                  <p className="mt-2 text-xs text-[#A4B0C2]">
-                    Cautious daily limit after unpaid renewals:{' '}
-                    <span className="font-mono font-semibold text-white">
-                      {safeToSpend.cautiousDailyPaise !== null
-                        ? formatINR(safeToSpend.cautiousDailyPaise)
-                        : '—'}
-                    </span>{' '}
-                    · {safeToSpend.daysLeftIncludingToday} days left in month
-                  </p>
 
-                  <div className="mt-5 grid grid-cols-2 gap-3 border-t border-white/10 pt-4">
-                    <div>
-                      <div className="text-[11px] text-[#8E99AA]">Month-End Forecast</div>
-                      <div className="mt-0.5 font-mono text-base font-bold tabular-nums text-white">
-                        {formatINR(forecast.projectedTotalPaise)}
+                  <div className="my-5 flex items-center gap-5">
+                    <div className="relative w-28 h-28 shrink-0">
+                      <svg viewBox="0 0 112 112" className="w-full h-full -rotate-90">
+                        <circle
+                          cx="56"
+                          cy="56"
+                          r={ringRadius}
+                          fill="none"
+                          stroke="currentColor"
+                          className="text-[#E6E4DD] dark:text-[#1E293B]"
+                          strokeWidth="10"
+                        />
+                        <circle
+                          cx="56"
+                          cy="56"
+                          r={ringRadius}
+                          fill="none"
+                          stroke={
+                            personalPreview.usedPct >= 100
+                              ? '#BE123C'
+                              : personalPreview.usedPct >= 80
+                                ? '#B45309'
+                                : '#4338CA'
+                          }
+                          strokeWidth="10"
+                          strokeLinecap="round"
+                          strokeDasharray={ringCircumference}
+                          strokeDashoffset={ringOffset}
+                        />
+                      </svg>
+                      <div className="absolute inset-0 flex flex-col items-center justify-center">
+                        <span className="font-mono text-lg font-bold text-[#0F172A] dark:text-[#F8FAFC]">
+                          {personalPreview.usedPct}%
+                        </span>
+                        <span className="text-[10px] text-[#64748B] dark:text-[#94A3B8]">used</span>
                       </div>
                     </div>
-                    <div>
-                      <div className="text-[11px] text-[#8E99AA]">Monthly Sub Burn</div>
-                      <div className="mt-0.5 font-mono text-base font-bold tabular-nums text-white">
-                        {formatINR(monthlyBurnPaise)}
+
+                    <div className="min-w-0">
+                      <div className="font-mono text-2xl sm:text-3xl font-bold text-[#0F172A] dark:text-[#F8FAFC] truncate">
+                        {personalPreview.safe.dailyPaise !== null
+                          ? formatINR(personalPreview.safe.dailyPaise, {
+                              showDecimals: 'never',
+                              lang,
+                            })
+                          : '—'}
                       </div>
+                      <p className="text-xs text-[#64748B] dark:text-[#94A3B8] mt-1">
+                        {t('perDayRemaining')} · Cautious{' '}
+                        <span className="font-mono font-semibold text-[#0F172A] dark:text-[#F8FAFC]">
+                          {personalPreview.safe.cautiousDailyPaise !== null
+                            ? formatINR(personalPreview.safe.cautiousDailyPaise, {
+                                showDecimals: 'never',
+                                lang,
+                              })
+                            : '—'}
+                        </span>
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3 pt-3 border-t border-[#E6E4DD] dark:border-[#1E293B] text-xs">
+                    <div>
+                      <span className="text-[#64748B] dark:text-[#94A3B8] block">
+                        {t('availableBudgetLabel')}
+                      </span>
+                      <span className="font-mono font-semibold">
+                        {personalPreview.safe.availableBudgetPaise !== null
+                          ? formatINR(personalPreview.safe.availableBudgetPaise, {
+                              showDecimals: 'never',
+                              lang,
+                            })
+                          : '—'}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-[#64748B] dark:text-[#94A3B8] block">
+                        {t('spentThisMonthLabel')}
+                      </span>
+                      <span className="font-mono font-semibold">
+                        {formatINR(personalPreview.safe.spentThisMonthPaise, {
+                          showDecimals: 'never',
+                          lang,
+                        })}
+                      </span>
                     </div>
                   </div>
                 </div>
 
-                {/* Cash-flow 6M trend preview */}
-                <div className="rounded-xl border border-white/8 bg-[#0E1218] p-5 lg:col-span-7">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <div className="text-xs font-semibold text-[#8E99AA]">
-                        6-Month Income vs Spending Flow
-                      </div>
-                      <div className="mt-1 font-mono text-xl font-bold tabular-nums text-white">
-                        Net Worth {formatINR(accountsOverview.netWorthPaise)}
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => enterWorkspace('personal')}
-                      className="whitespace-nowrap rounded-lg border border-white/12 px-3 py-1.5 text-xs font-semibold text-[#2EE6A6] transition hover:bg-white/5"
+                {/* Col 2: Month-End Forecast Trajectory */}
+                <div className="lg:col-span-4 flex flex-col justify-between p-5 rounded-xl bg-[#F8F7F4] dark:bg-[#090C14] border border-[#E6E4DD] dark:border-[#1E293B]">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-[#64748B] dark:text-[#94A3B8]">
+                      {t('forecastTitle')}
+                    </span>
+                    <span
+                      className={`text-xs font-semibold ${
+                        personalPreview.forecast.isEarlyOverspendWarning
+                          ? 'text-[#BE123C] dark:text-[#FB7185]'
+                          : 'text-[#047857] dark:text-[#34D399]'
+                      }`}
                     >
-                      Open Full Workspace
-                    </button>
+                      {personalPreview.forecast.isEarlyOverspendWarning
+                        ? t('earlyOverspendWarning')
+                        : t('onTrackLabel')}
+                    </span>
                   </div>
 
-                  <div className="mt-5 flex h-36 items-end gap-3">
-                    {trendPoints.map((pt) => {
-                      const incH = Math.max(8, Math.round((pt.incomePaise / maxTrendVal) * 100));
-                      const expH = Math.max(8, Math.round((pt.expensePaise / maxTrendVal) * 100));
-                      return (
-                        <div key={pt.monthKey} className="flex flex-1 flex-col items-center gap-1.5">
-                          <div className="flex h-28 w-full items-end justify-center gap-1.5">
-                            <div
-                              style={{ height: `${incH}%` }}
-                              className="w-3 rounded-t bg-[#2EE6A6]/85 transition-all sm:w-4"
-                              title={`Income: ${formatINR(pt.incomePaise)}`}
-                            />
-                            <div
-                              style={{ height: `${expH}%` }}
-                              className="w-3 rounded-t bg-slate-500/75 transition-all sm:w-4"
-                              title={`Expense: ${formatINR(pt.expensePaise)}`}
-                            />
-                          </div>
-                          <span className="font-mono text-[10px] text-[#8E99AA]">
-                            {pt.monthKey.slice(5)}
-                          </span>
+                  <div className="my-4">
+                    <div className="font-mono text-2xl sm:text-3xl font-bold text-[#0F172A] dark:text-[#F8FAFC]">
+                      {formatINR(personalPreview.forecast.projectedTotalPaise, {
+                        showDecimals: 'never',
+                        lang,
+                      })}
+                    </div>
+                    <p className="text-xs text-[#64748B] dark:text-[#94A3B8] mt-1">
+                      Projected end-of-month total (Day {personalPreview.forecast.dayOfMonth} of{' '}
+                      {personalPreview.forecast.daysInMonth})
+                    </p>
+                  </div>
+
+                  {/* Clean SVG Trajectory Curve */}
+                  <svg viewBox="0 0 240 68" className="w-full h-16 overflow-visible" aria-hidden="true">
+                    {/* Budget ceiling line */}
+                    <line
+                      x1="0"
+                      y1="22"
+                      x2="240"
+                      y2="22"
+                      stroke="#B45309"
+                      strokeWidth="1.5"
+                      strokeDasharray="4 4"
+                    />
+                    {/* Actual cumulative spend path */}
+                    <path
+                      d="M0 62 C 35 54, 70 44, 120 32"
+                      fill="none"
+                      stroke="#4338CA"
+                      strokeWidth="2.6"
+                      strokeLinecap="round"
+                    />
+                    {/* Projected dotted path */}
+                    <path
+                      d={
+                        personalPreview.forecast.isEarlyOverspendWarning
+                          ? 'M120 32 C 165 22, 200 14, 240 8'
+                          : 'M120 32 C 165 28, 200 26, 240 24'
+                      }
+                      fill="none"
+                      stroke="#0EA5E9"
+                      strokeWidth="2.4"
+                      strokeDasharray="5 4"
+                      strokeLinecap="round"
+                    />
+                    <circle cx="120" cy="32" r="4" fill="#4338CA" />
+                  </svg>
+
+                  <div className="flex items-center justify-between pt-3 border-t border-[#E6E4DD] dark:border-[#1E293B] text-xs text-[#64748B] dark:text-[#94A3B8]">
+                    <span>Actual + Pace + Unpaid Renewals</span>
+                    <button
+                      type="button"
+                      onClick={() => enterWorkspace('personal', 'overview')}
+                      className="font-semibold text-[#4338CA] dark:text-[#A5B4FC] hover:underline cursor-pointer"
+                    >
+                      Inspect →
+                    </button>
+                  </div>
+                </div>
+
+                {/* Col 3: 7-Day Renewal Radar */}
+                <div className="lg:col-span-4 flex flex-col justify-between p-5 rounded-xl bg-[#F8F7F4] dark:bg-[#090C14] border border-[#E6E4DD] dark:border-[#1E293B]">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-semibold text-[#64748B] dark:text-[#94A3B8]">
+                      {t('upcomingRenewalsTitle')}
+                    </span>
+                    <span className="text-xs font-mono text-[#B45309] dark:text-[#FBBF24]">
+                      {personalPreview.renewals.length} alerts
+                    </span>
+                  </div>
+
+                  <div className="my-4 space-y-2.5">
+                    {personalPreview.renewals.slice(0, 3).map(({ subscription, info }) => (
+                      <div
+                        key={subscription.id}
+                        className="flex items-center justify-between gap-3 py-2 border-b last:border-b-0 border-[#E6E4DD] dark:border-[#1E293B]"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-sm font-semibold truncate">{subscription.name}</p>
+                          <p className="text-xs text-[#64748B] dark:text-[#94A3B8]">
+                            {info.urgency === 'overdue'
+                              ? t('overdueByDays', { days: Math.abs(info.daysUntil ?? 0) })
+                              : info.daysUntil === 0
+                                ? t('dueToday')
+                                : t('dueInDays', { days: info.daysUntil ?? 0 })}
+                          </p>
                         </div>
-                      );
-                    })}
+                        <span className="font-mono text-sm font-semibold shrink-0">
+                          {formatINR(subscription.amountPaise, { showDecimals: 'never', lang })}
+                        </span>
+                      </div>
+                    ))}
+                    {personalPreview.renewals.length === 0 && (
+                      <p className="text-xs text-[#64748B] dark:text-[#94A3B8] py-4">
+                        {t('noUpcomingRenewals')}
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="flex items-center justify-between pt-3 border-t border-[#E6E4DD] dark:border-[#1E293B] text-xs">
+                    <span className="text-[#64748B] dark:text-[#94A3B8]">
+                      Zero double-pay protection
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => enterWorkspace('personal', 'subscriptions')}
+                      className="font-semibold text-[#4338CA] dark:text-[#A5B4FC] hover:underline cursor-pointer"
+                    >
+                      Manage →
+                    </button>
                   </div>
                 </div>
               </div>
             ) : (
-              <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                <div className="rounded-xl border border-emerald-400/20 bg-[#0F241D]/60 p-4">
-                  <div className="text-xs text-[#9AA5B5]">Organization</div>
-                  <div className="mt-1 font-display text-lg font-bold text-white">
-                    {state.business.organizationName}
+              /* Strictly Isolated Business Preview */
+              <div className="p-5 sm:p-7 grid grid-cols-1 lg:grid-cols-3 gap-6">
+                <div className="p-5 rounded-xl bg-[#F8F7F4] dark:bg-[#090C14] border border-[#E6E4DD] dark:border-[#1E293B] space-y-2">
+                  <span className="text-xs font-semibold text-[#64748B] dark:text-[#94A3B8]">
+                    {state.business.organizationName} · Operating Cash Flow
+                  </span>
+                  <div className="font-mono text-3xl font-bold text-[#047857] dark:text-[#34D399]">
+                    {formatINR(businessPreview.analytics.totalIncomePaise, {
+                      showDecimals: 'never',
+                      lang,
+                    })}
                   </div>
-                  <div className="mt-1 text-xs text-[#2EE6A6]">
-                    {state.business.teamMembers.length} active seats · RBAC enabled
-                  </div>
+                  <p className="text-xs text-[#64748B] dark:text-[#94A3B8]">
+                    Monthly business revenue · Expenses{' '}
+                    <span className="font-mono font-semibold text-[#0F172A] dark:text-[#F8FAFC]">
+                      {formatINR(businessPreview.analytics.totalExpensePaise, {
+                        showDecimals: 'never',
+                        lang,
+                      })}
+                    </span>
+                  </p>
                 </div>
-                <div className="rounded-xl border border-white/8 bg-[#0E1218] p-4">
-                  <div className="text-xs text-[#9AA5B5]">Open Receivables</div>
-                  <div className="mt-1 font-mono text-2xl font-bold tabular-nums text-[#2EE6A6]">
-                    {formatINR(businessSummary.totalReceivablesOpenPaise)}
+
+                <div className="p-5 rounded-xl bg-[#F8F7F4] dark:bg-[#090C14] border border-[#E6E4DD] dark:border-[#1E293B] space-y-2">
+                  <span className="text-xs font-semibold text-[#64748B] dark:text-[#94A3B8]">
+                    Pending Expense Approvals (RBAC)
+                  </span>
+                  <div className="font-mono text-3xl font-bold text-[#B45309] dark:text-[#FBBF24]">
+                    {businessPreview.summary.pendingApprovalCount}
                   </div>
-                  <div className="mt-1 text-xs text-[#8E99AA]">
-                    {businessSummary.overdueInvoiceCount} overdue invoice(s)
-                  </div>
+                  <p className="text-xs text-[#64748B] dark:text-[#94A3B8]">
+                    Separation of duties blocks self-approval and logs every decision.
+                  </p>
                 </div>
-                <div className="rounded-xl border border-white/8 bg-[#0E1218] p-4">
-                  <div className="text-xs text-[#9AA5B5]">Pending Approvals</div>
-                  <div className="mt-1 font-mono text-2xl font-bold tabular-nums text-amber-300">
-                    {businessSummary.pendingApprovalCount}
+
+                <div className="p-5 rounded-xl bg-[#F8F7F4] dark:bg-[#090C14] border border-[#E6E4DD] dark:border-[#1E293B] space-y-2">
+                  <span className="text-xs font-semibold text-[#64748B] dark:text-[#94A3B8]">
+                    Open Receivables & Payables
+                  </span>
+                  <div className="font-mono text-3xl font-bold text-[#4338CA] dark:text-[#818CF8]">
+                    {formatINR(businessPreview.summary.totalReceivablesOpenPaise, {
+                      showDecimals: 'never',
+                      lang,
+                    })}
                   </div>
-                  <div className="mt-1 font-mono text-xs text-[#8E99AA]">
-                    {formatINR(businessSummary.pendingApprovalTotalPaise)} awaiting review
+                  <div className="flex items-center justify-between text-xs pt-1">
+                    <span className="text-[#64748B] dark:text-[#94A3B8]">
+                      {businessPreview.summary.overdueInvoiceCount} overdue invoice
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => enterWorkspace('business', 'business_overview')}
+                      className="font-semibold text-[#4338CA] dark:text-[#A5B4FC] hover:underline cursor-pointer"
+                    >
+                      Open Business →
+                    </button>
                   </div>
-                </div>
-                <div className="flex flex-col justify-between rounded-xl border border-white/8 bg-[#0E1218] p-4">
-                  <div>
-                    <div className="text-xs text-[#9AA5B5]">Immutable Audit Log</div>
-                    <div className="mt-1 font-mono text-2xl font-bold tabular-nums text-white">
-                      {state.business.auditLog.length} events
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => enterWorkspace('business')}
-                    className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-[#2EE6A6] hover:underline"
-                  >
-                    <span>Review Approvals Now</span>
-                    <ArrowRight className="h-3.5 w-3.5" />
-                  </button>
                 </div>
               </div>
             )}
           </div>
-        </div>
-      </section>
+        </section>
 
-      {/* CORE CAPABILITIES BENTO */}
-      <section id="features" className="mx-auto max-w-7xl px-4 py-20 sm:px-6 lg:px-8">
-        <div className="max-w-2xl">
-          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#2EE6A6]">
-            Engineered Financial Clarity
-          </p>
-          <h2 className="mt-2 font-display text-3xl font-bold tracking-tight text-white sm:text-4xl">
-            Every rupee accounted for, before you spend it.
-          </h2>
-          <p className="mt-3 text-sm leading-relaxed text-[#A4B0C2] sm:text-base">
-            Built with exact integer paise math, Asia/Kolkata date-only arithmetic, and derived
-            carry-over ledgers that never drift out of sync.
-          </p>
-        </div>
-
-        <div className="mt-10 grid gap-5 md:grid-cols-2 lg:grid-cols-3">
-          {[
-            {
-              icon: Wallet,
-              title: 'Safe-to-Spend & Carry-Over Budgets',
-              desc: 'Dynamic opening and closing carry-over across every month from your earliest transaction, with 80% warnings and cautious daily limits.',
-            },
-            {
-              icon: Repeat,
-              title: 'Subscription Renewal Protection',
-              desc: '7-day renewal radar, overdue alerts, original billing-day preservation across Feb 28/29, and one-click Mark Paid without double-counting.',
-            },
-            {
-              icon: Landmark,
-              title: 'Accounts, Transfers & Reconciliation',
-              desc: 'Track bank accounts, cash wallets, and credit cards. Record transfers without inflating expenses and compare against statement balances.',
-            },
-            {
-              icon: Target,
-              title: 'Savings Goals & Pace Tracking',
-              desc: 'Fund emergency reserves and major milestones separately from ordinary spending with live progress bars and estimated completion dates.',
-            },
-            {
-              icon: PieChart,
-              title: 'Interactive Analytics & Month-End Forecast',
-              desc: 'Date-range cash flow trends (30D–12M), anomaly detection, and A + B + C month-end projections separating variable and recurring burn.',
-            },
-            {
-              icon: FileText,
-              title: 'Branded PDF Statements & CSV Tools',
-              desc: 'Generate downloadable executive PDF financial summaries, RFC-4180 CSV imports with duplicate protection, and full JSON backups.',
-            },
-          ].map((item) => (
-            <div
-              key={item.title}
-              className="rounded-2xl border border-white/8 bg-[#13171E] p-6 transition hover:border-[#2EE6A6]/35"
-            >
-              <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#0F241D] text-[#2EE6A6]">
-                <item.icon className="h-5 w-5" />
-              </div>
-              <h3 className="mt-4 font-display text-lg font-bold text-white">{item.title}</h3>
-              <p className="mt-2 text-sm leading-relaxed text-[#9AA5B5]">{item.desc}</p>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      {/* PERSONAL VS BUSINESS USE-CASE SECTION */}
-      <section id="business" className="border-y border-white/8 bg-[#10141B]">
-        <div className="mx-auto max-w-7xl px-4 py-20 sm:px-6 lg:px-8">
-          <div className="grid gap-6 lg:grid-cols-2">
-            <div className="flex flex-col justify-between rounded-2xl border border-white/10 bg-[#151A22] p-7">
-              <div>
-                <div className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[#2EE6A6]">
-                  <User className="h-4 w-4" />
-                  <span>For Individuals &amp; Households</span>
-                </div>
-                <h3 className="mt-3 font-display text-2xl font-bold text-white">
-                  Proactive personal money control
-                </h3>
-                <p className="mt-2 text-sm text-[#A4B0C2]">
-                  Know what you can spend today, eliminate forgotten renewals, and stay ahead of
-                  every bill and savings target.
-                </p>
-                <ul className="mt-6 space-y-2.5 text-sm text-[#CBD5E1]">
-                  {[
-                    'Safe-to-Spend standard & cautious daily guidance',
-                    'Multi-account net worth & statement reconciliation',
-                    'Upcoming bills, calendar view, and savings milestones',
-                    'English, Hindi (हिन्दी), and Gujarati (ગુજરાતી) UI',
-                  ].map((point) => (
-                    <li key={point} className="flex items-start gap-2.5">
-                      <Check className="mt-0.5 h-4 w-4 shrink-0 text-[#2EE6A6]" />
-                      <span>{point}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-              <button
-                type="button"
-                onClick={() => enterWorkspace('personal')}
-                className="mt-8 inline-flex w-fit items-center gap-2 rounded-xl bg-white px-5 py-3 text-sm font-bold text-[#0D0F12] transition hover:bg-[#E8FFF6]"
-              >
-                <span>Open Personal Workspace</span>
-                <ArrowRight className="h-4 w-4" />
-              </button>
-            </div>
-
-            <div className="flex flex-col justify-between rounded-2xl border border-[#2EE6A6]/30 bg-gradient-to-br from-[#0F241D] via-[#131B20] to-[#151A22] p-7">
-              <div>
-                <div className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[#2EE6A6]">
-                  <Building2 className="h-4 w-4" />
-                  <span>For Startups, SMBs &amp; Finance Teams</span>
-                </div>
-                <h3 className="mt-3 font-display text-2xl font-bold text-white">
-                  Governance-ready business operations
-                </h3>
-                <p className="mt-2 text-sm text-[#B4C6BF]">
-                  Run company cash flow in a clean workspace separate from personal accounts — with
-                  role-based approvals, invoicing, and audit history.
-                </p>
-                <ul className="mt-6 space-y-2.5 text-sm text-[#D8EBE3]">
-                  {[
-                    'Role-based expense approvals (blocks self-approval)',
-                    'Payables & receivables invoices + customers & vendors',
-                    'Immutable audit history on every approval & settlement',
-                    'Instant workspace switcher & executive PDF reporting',
-                  ].map((point) => (
-                    <li key={point} className="flex items-start gap-2.5">
-                      <Check className="mt-0.5 h-4 w-4 shrink-0 text-[#2EE6A6]" />
-                      <span>{point}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-              <button
-                type="button"
-                onClick={() => enterWorkspace('business')}
-                className="mt-8 inline-flex w-fit items-center gap-2 rounded-xl bg-[#2EE6A6] px-5 py-3 text-sm font-bold text-[#071510] transition hover:bg-[#49EEB5]"
-              >
-                <span>Open Business Workspace</span>
-                <ArrowRight className="h-4 w-4" />
-              </button>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* FREEMIUM PRICING */}
-      <section id="pricing" className="mx-auto max-w-7xl px-4 py-20 sm:px-6 lg:px-8">
-        <div className="flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-end">
-          <div className="max-w-2xl">
-            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#2EE6A6]">
-              Transparent Freemium Packaging
-            </p>
-            <h2 className="mt-2 font-display text-3xl font-bold tracking-tight text-white sm:text-4xl">
-              Start free. Upgrade as your finances grow.
-            </h2>
-            <p className="mt-2 text-sm text-[#9AA5B5]">
-              Preview any tier&apos;s entitlements inside the local demo — no payment card required.
-            </p>
-          </div>
-
-          <div className="flex items-center gap-1 rounded-xl border border-white/10 bg-[#13171E] p-1">
-            <button
-              type="button"
-              onClick={() => setAnnualBilling(false)}
-              className={`whitespace-nowrap rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
-                !annualBilling ? 'bg-[#2EE6A6] text-[#071510]' : 'text-[#9AA5B5] hover:text-white'
-              }`}
-            >
-              Monthly
-            </button>
-            <button
-              type="button"
-              onClick={() => setAnnualBilling(true)}
-              className={`whitespace-nowrap rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
-                annualBilling ? 'bg-[#2EE6A6] text-[#071510]' : 'text-[#9AA5B5] hover:text-white'
-              }`}
-            >
-              Annual (Save ~16%)
-            </button>
-          </div>
-        </div>
-
-        <div className="mt-10 grid gap-5 md:grid-cols-2 lg:grid-cols-4">
-          {(['free', 'personal_pro', 'business', 'enterprise'] as PlanId[]).map((planId) => {
-            const plan = PLAN_DEFINITIONS[planId];
-            const isFeatured = planId === 'business';
-            const displayPrice =
-              plan.monthlyPriceInr === null
-                ? 'Custom'
-                : plan.monthlyPriceInr === 0
-                  ? '₹0'
-                  : annualBilling && plan.yearlyPriceInr !== null
-                    ? `₹${Math.round(plan.yearlyPriceInr / 12).toLocaleString('en-IN')}`
-                    : `₹${plan.monthlyPriceInr.toLocaleString('en-IN')}`;
-
-            return (
-              <div
-                key={plan.id}
-                className={`flex flex-col justify-between rounded-2xl border p-6 ${
-                  isFeatured
-                    ? 'border-[#2EE6A6]/50 bg-[#111D1A]'
-                    : 'border-white/10 bg-[#13171E]'
-                }`}
-              >
-                <div>
-                  <div className="flex items-center justify-between">
-                    <h3 className="font-display text-lg font-bold text-white">{plan.name}</h3>
-                    {isFeatured && (
-                      <span className="text-[11px] font-semibold uppercase tracking-wider text-[#2EE6A6]">
-                        Most Complete
-                      </span>
-                    )}
-                  </div>
-                  <p className="mt-1.5 text-xs leading-relaxed text-[#9AA5B5]">{plan.tagline}</p>
-
-                  <div className="mt-5 flex items-baseline gap-1">
-                    <span className="font-mono text-3xl font-bold tabular-nums text-white">
-                      {displayPrice}
-                    </span>
-                    {plan.monthlyPriceInr !== null && plan.monthlyPriceInr > 0 && (
-                      <span className="text-xs text-[#8E99AA]">/ month</span>
-                    )}
-                  </div>
-
-                  <ul className="mt-6 space-y-2.5 text-xs text-[#CBD5E1]">
-                    {plan.highlights.map((h) => (
-                      <li key={h} className="flex items-start gap-2">
-                        <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#2EE6A6]" />
-                        <span>{h}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => handlePlanCta(plan.id)}
-                  className={`mt-7 w-full whitespace-nowrap rounded-xl px-4 py-2.5 text-xs font-bold transition ${
-                    isFeatured
-                      ? 'bg-[#2EE6A6] text-[#071510] hover:bg-[#49EEB5]'
-                      : 'border border-white/15 bg-white/5 text-white hover:bg-white/12'
-                  }`}
-                >
-                  {plan.id === 'enterprise'
-                    ? 'Contact Enterprise Sales'
-                    : `Preview ${plan.name}`}
-                </button>
-              </div>
-            );
-          })}
-        </div>
-      </section>
-
-      {/* SECURITY & HONEST ARCHITECTURE DISCLOSURE */}
-      <section className="border-y border-white/8 bg-[#10141B]">
-        <div className="mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:px-8">
-          <div className="grid gap-8 lg:grid-cols-12 lg:items-center">
-            <div className="lg:col-span-7">
-              <div className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[#2EE6A6]">
-                <ShieldCheck className="h-4 w-4" />
-                <span>Security, Privacy &amp; Architectural Honesty</span>
-              </div>
-              <h2 className="mt-2 font-display text-2xl font-bold text-white sm:text-3xl">
-                Built with engineering discipline — never fake claims.
+        {/* Core Differentiating Features Section */}
+        <section
+          id="features"
+          className="border-t border-[#E6E4DD] dark:border-[#1E293B] bg-white/70 dark:bg-[#111623]/60 py-14 lg:py-20"
+        >
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div className="max-w-2xl mb-10">
+              <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight">
+                Engineered for proactive financial control
               </h2>
-              <p className="mt-3 text-sm leading-relaxed text-[#A4B0C2]">
-                This release is a <strong>Demo-ready frontend platform</strong> backed by versioned,
-                schema-validated browser storage with non-destructive corruption recovery. Nothing
-                leaves your device. When deployed for production teams, PACE is architected with a
-                clean repository boundary ready for PostgreSQL tenant isolation, OIDC/SAML SSO,
-                MFA, and server-enforced audit logs.
+              <p className="text-sm sm:text-base text-[#475569] dark:text-[#94A3B8] mt-2">
+                Every calculation runs deterministically in integer paise — never rounding rupees, never double-counting renewals.
               </p>
             </div>
-            <div className="grid gap-3 sm:grid-cols-2 lg:col-span-5">
-              <div className="rounded-xl border border-white/8 bg-[#151A22] p-4">
-                <Lock className="h-5 w-5 text-[#2EE6A6]" />
-                <div className="mt-2 text-sm font-semibold text-white">Local-First Privacy</div>
-                <p className="mt-1 text-xs text-[#9AA5B5]">
-                  Zero hidden trackers, zero silent overwrites, instant JSON/CSV/PDF portability.
-                </p>
-              </div>
-              <div className="rounded-xl border border-white/8 bg-[#151A22] p-4">
-                <ShieldCheck className="h-5 w-5 text-[#2EE6A6]" />
-                <div className="mt-2 text-sm font-semibold text-white">Separation of Duties</div>
-                <p className="mt-1 text-xs text-[#9AA5B5]">
-                  Business approval engine blocks self-approvals and logs every decision.
-                </p>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
 
-      {/* FAQ + CONTACT / WAITLIST */}
-      <section id="faq" className="mx-auto max-w-7xl px-4 py-20 sm:px-6 lg:px-8">
-        <div className="grid gap-12 lg:grid-cols-12">
-          <div className="lg:col-span-7">
-            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#2EE6A6]">
-              Frequently Asked Questions
-            </p>
-            <h2 className="mt-2 font-display text-3xl font-bold text-white">
-              Straight answers on how PACE works.
-            </h2>
-
-            <div className="mt-8 divide-y divide-white/10 border-y border-white/10">
-              {FAQ_ITEMS.map((item, idx) => {
-                const isOpen = openFaqIndex === idx;
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5">
+              {[
+                {
+                  icon: Gauge,
+                  title: 'Safe-to-Spend & Affordability',
+                  body: 'Daily remaining allowance plus Cautious mode reserving unpaid renewals, and an instant "Can I Afford This?" simulator.',
+                },
+                {
+                  icon: TrendingUp,
+                  title: 'Dynamic Carry-Over Engine',
+                  body: 'Unused monthly room rolls forward automatically; overspending trims next month. Editing past rows recalculates every later month.',
+                },
+                {
+                  icon: CalendarClock,
+                  title: '7-Day Renewal Radar & .ics',
+                  body: 'Preserves billing days (Jan 31 → Feb 28 → Mar 31), flags overdue renewals, blocks duplicate payments, and exports calendar alerts.',
+                },
+                {
+                  icon: ShieldCheck,
+                  title: 'Team RBAC & Audit Trail',
+                  body: 'Switch to Business Workspace for role-based expense approvals, separation of duties, AR/AP invoices, and PDF financial statements.',
+                },
+              ].map((feat) => {
+                const Icon = feat.icon;
                 return (
-                  <div key={item.q} className="py-4">
-                    <button
-                      type="button"
-                      onClick={() => setOpenFaqIndex(isOpen ? null : idx)}
-                      aria-expanded={isOpen}
-                      className="flex w-full items-center justify-between gap-4 text-left text-sm font-semibold text-white hover:text-[#2EE6A6]"
-                    >
-                      <span>{item.q}</span>
-                      <ChevronDown
-                        className={`h-4 w-4 shrink-0 text-[#8E99AA] transition-transform ${
-                          isOpen ? 'rotate-180 text-[#2EE6A6]' : ''
-                        }`}
-                      />
-                    </button>
-                    {isOpen && (
-                      <p className="mt-3 text-sm leading-relaxed text-[#9AA5B5]">{item.a}</p>
-                    )}
+                  <div
+                    key={feat.title}
+                    className="pace-card rounded-2xl p-6 flex flex-col justify-between space-y-4"
+                  >
+                    <div className="w-10 h-10 rounded-xl bg-[#EEF2FF] dark:bg-[#6366F1]/15 text-[#4338CA] dark:text-[#A5B4FC] flex items-center justify-center">
+                      <Icon className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <h3 className="font-display text-base font-bold">{feat.title}</h3>
+                      <p className="text-sm text-[#475569] dark:text-[#94A3B8] mt-1.5 leading-relaxed">
+                        {feat.body}
+                      </p>
+                    </div>
                   </div>
                 );
               })}
             </div>
           </div>
+        </section>
 
+        {/* How It Works & Business Controls */}
+        <section
+          id="how-it-works"
+          className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14 lg:py-20"
+        >
           <div
-            id="contact"
-            className="rounded-2xl border border-white/10 bg-[#13171E] p-6 lg:col-span-5"
+            id="business-controls"
+            className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch"
           >
-            <h3 className="font-display text-xl font-bold text-white">
-              Request Cloud Access or Enterprise Demo
-            </h3>
-            <p className="mt-1.5 text-xs text-[#9AA5B5]">
-              Interested in hosted multi-user teams, SSO, or custom ERP workflows? Leave your
-              details below (stored locally for preview confirmation).
-            </p>
-
-            {contactSubmitted ? (
-              <div className="mt-6 rounded-xl border border-[#2EE6A6]/30 bg-[#0F241D] p-5 text-sm text-[#D8FFF0]">
-                <div className="font-semibold text-[#2EE6A6]">Enquiry recorded (Demo Preview)</div>
-                <p className="mt-1.5 text-xs text-[#B4C6BF]">
-                  Thank you, {contactName}. In this static frontend preview, no external email is
-                  dispatched — you can jump straight into the live workspace right now.
-                </p>
+            <div className="pace-card rounded-2xl p-6 sm:p-8 flex flex-col justify-between space-y-5">
+              <div className="space-y-3">
+                <div className="inline-flex items-center gap-2 text-xs font-semibold text-[#4338CA] dark:text-[#A5B4FC]">
+                  <Wallet className="w-4 h-4" />
+                  Personal Financial Command Center
+                </div>
+                <h3 className="font-display text-2xl font-bold">
+                  See tomorrow&apos;s balance before today&apos;s swipe.
+                </h3>
+                <ul className="space-y-2.5 text-sm text-[#475569] dark:text-[#94A3B8]">
+                  <li className="flex items-start gap-2.5">
+                    <CheckCircle2 className="w-4 h-4 text-[#047857] dark:text-[#34D399] mt-0.5 shrink-0" />
+                    <span>Natural-language Quick-Add (&ldquo;450 lunch swiggy yesterday&rdquo;) with Indian merchant auto-categorization.</span>
+                  </li>
+                  <li className="flex items-start gap-2.5">
+                    <CheckCircle2 className="w-4 h-4 text-[#047857] dark:text-[#34D399] mt-0.5 shrink-0" />
+                    <span>Date Time-Travel popover to test mid-month, month-end, or renewal-day math live in 2 clicks.</span>
+                  </li>
+                  <li className="flex items-start gap-2.5">
+                    <CheckCircle2 className="w-4 h-4 text-[#047857] dark:text-[#34D399] mt-0.5 shrink-0" />
+                    <span>Zero backend, zero tracking — versioned localStorage with corruption guard and JSON/CSV export.</span>
+                  </li>
+                </ul>
+              </div>
+              <div className="pt-2 flex flex-wrap gap-3">
                 <button
                   type="button"
-                  onClick={() => enterWorkspace(contactType === 'personal_pro' ? 'personal' : 'business')}
-                  className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-[#2EE6A6] px-4 py-2 text-xs font-bold text-[#071510]"
+                  onClick={() => enterWorkspace('personal', 'overview')}
+                  className="px-4 py-2.5 rounded-xl bg-[#4338CA] hover:bg-[#3730A3] dark:bg-[#6366F1] dark:hover:bg-[#818CF8] text-white text-xs font-semibold transition-colors cursor-pointer"
                 >
-                  <span>Open Live Workspace</span>
-                  <ArrowRight className="h-3.5 w-3.5" />
+                  Open Personal Workspace →
                 </button>
-              </div>
-            ) : (
-              <form onSubmit={handleContactSubmit} className="mt-5 space-y-4">
-                <div>
-                  <label
-                    htmlFor="contact-name"
-                    className="mb-1 block text-xs font-semibold text-[#CBD5E1]"
-                  >
-                    Full Name
-                  </label>
-                  <input
-                    id="contact-name"
-                    type="text"
-                    value={contactName}
-                    onChange={(e) => setContactName(e.target.value)}
-                    placeholder="Priya Nair"
-                    className="w-full rounded-xl border border-white/12 bg-[#0B0E13] px-3.5 py-2.5 text-sm text-white outline-none focus:border-[#2EE6A6]"
-                  />
-                </div>
-                <div>
-                  <label
-                    htmlFor="contact-email"
-                    className="mb-1 block text-xs font-semibold text-[#CBD5E1]"
-                  >
-                    Work or Personal Email
-                  </label>
-                  <input
-                    id="contact-email"
-                    type="email"
-                    value={contactEmail}
-                    onChange={(e) => setContactEmail(e.target.value)}
-                    placeholder="priya@company.in"
-                    className="w-full rounded-xl border border-white/12 bg-[#0B0E13] px-3.5 py-2.5 text-sm text-white outline-none focus:border-[#2EE6A6]"
-                  />
-                </div>
-                <div>
-                  <label
-                    htmlFor="contact-tier"
-                    className="mb-1 block text-xs font-semibold text-[#CBD5E1]"
-                  >
-                    Plan Interest
-                  </label>
-                  <select
-                    id="contact-tier"
-                    value={contactType}
-                    onChange={(e) =>
-                      setContactType(e.target.value as 'personal_pro' | 'business' | 'enterprise')
-                    }
-                    className="w-full rounded-xl border border-white/12 bg-[#0B0E13] px-3.5 py-2.5 text-sm text-white outline-none focus:border-[#2EE6A6]"
-                  >
-                    <option value="personal_pro">Personal Pro</option>
-                    <option value="business">Business Team</option>
-                    <option value="enterprise">Enterprise / Custom Governance</option>
-                  </select>
-                </div>
-                <div>
-                  <label
-                    htmlFor="contact-msg"
-                    className="mb-1 block text-xs font-semibold text-[#CBD5E1]"
-                  >
-                    Notes (Optional)
-                  </label>
-                  <textarea
-                    id="contact-msg"
-                    rows={3}
-                    value={contactMessage}
-                    onChange={(e) => setContactMessage(e.target.value)}
-                    placeholder="Team size, reporting needs, or workflow goals..."
-                    className="w-full rounded-xl border border-white/12 bg-[#0B0E13] px-3.5 py-2.5 text-sm text-white outline-none focus:border-[#2EE6A6]"
-                  />
-                </div>
-                {contactError && <p className="text-xs text-rose-400">{contactError}</p>}
                 <button
-                  type="submit"
-                  className="w-full rounded-xl bg-[#2EE6A6] px-4 py-3 text-sm font-bold text-[#071510] transition hover:bg-[#49EEB5]"
+                  type="button"
+                  onClick={() => onOpenAuth('signup')}
+                  className="px-4 py-2.5 rounded-xl border border-[#E6E4DD] dark:border-[#232F46] text-xs font-semibold hover:bg-[#F2F1EC] dark:hover:bg-[#171F30] transition-colors cursor-pointer"
                 >
-                  Request Early Cloud Access
+                  Personalize Profile
                 </button>
-              </form>
-            )}
-          </div>
-        </div>
-      </section>
-
-      {/* STRUCTURED FOOTER WITH DRAFT LEGAL PAGES */}
-      <footer className="border-t border-white/10 bg-[#0A0C0F]">
-        <div className="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:px-8">
-          <div className="flex flex-col justify-between gap-8 md:flex-row">
-            <div className="max-w-xs">
-              <PaceLogo size="md" showTagline />
-              <p className="mt-3 text-xs leading-relaxed text-[#8E99AA]">
-                Personal &amp; business financial clarity engineered for proactive cash-flow
-                control. Demo-ready local preview.
-              </p>
+              </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-8 sm:grid-cols-3">
-              <div>
-                <div className="text-xs font-semibold uppercase tracking-wider text-white">
-                  Product
+            <div className="pace-card rounded-2xl p-6 sm:p-8 flex flex-col justify-between space-y-5">
+              <div className="space-y-3">
+                <div className="inline-flex items-center gap-2 text-xs font-semibold text-[#0EA5E9] dark:text-[#38BDF8]">
+                  <Building2 className="w-4 h-4" />
+                  Business Finance &amp; Governance
                 </div>
-                <ul className="mt-3 space-y-2 text-xs text-[#8E99AA]">
-                  <li>
-                    <button
-                      type="button"
-                      onClick={() => enterWorkspace('personal')}
-                      className="hover:text-[#2EE6A6]"
-                    >
-                      Personal Workspace
-                    </button>
+                <h3 className="font-display text-2xl font-bold">
+                  Clean isolation for founders and finance teams.
+                </h3>
+                <ul className="space-y-2.5 text-sm text-[#475569] dark:text-[#94A3B8]">
+                  <li className="flex items-start gap-2.5">
+                    <CheckCircle2 className="w-4 h-4 text-[#047857] dark:text-[#34D399] mt-0.5 shrink-0" />
+                    <span>Dedicated business ledger, corporate card tracking, GST bills, and AR/AP invoice settlement.</span>
                   </li>
-                  <li>
-                    <button
-                      type="button"
-                      onClick={() => enterWorkspace('business')}
-                      className="hover:text-[#2EE6A6]"
-                    >
-                      Business Workspace
-                    </button>
+                  <li className="flex items-start gap-2.5">
+                    <CheckCircle2 className="w-4 h-4 text-[#047857] dark:text-[#34D399] mt-0.5 shrink-0" />
+                    <span>Role-based approval queue that prevents self-approval and records timestamped IST audit logs.</span>
                   </li>
-                  <li>
-                    <a href="#pricing" className="hover:text-[#2EE6A6]">
-                      Pricing
-                    </a>
+                  <li className="flex items-start gap-2.5">
+                    <CheckCircle2 className="w-4 h-4 text-[#047857] dark:text-[#34D399] mt-0.5 shrink-0" />
+                    <span>On-demand multi-page branded PDF financial statements (lazy-loaded for fast startup).</span>
                   </li>
                 </ul>
               </div>
-
-              <div>
-                <div className="text-xs font-semibold uppercase tracking-wider text-white">
-                  Legal (Drafts)
-                </div>
-                <ul className="mt-3 space-y-2 text-xs text-[#8E99AA]">
-                  {(
-                    [
-                      ['privacy', 'Privacy Policy'],
-                      ['terms', 'Terms of Service'],
-                      ['cookies', 'Cookie Policy'],
-                      ['retention', 'Data Retention'],
-                    ] as Array<[LegalDocKey, string]>
-                  ).map(([key, label]) => (
-                    <li key={key}>
-                      <button
-                        type="button"
-                        onClick={() => setLegalDoc(key)}
-                        className="hover:text-[#2EE6A6]"
-                      >
-                        {label}
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-
-              <div>
-                <div className="text-xs font-semibold uppercase tracking-wider text-white">
-                  Trust
-                </div>
-                <ul className="mt-3 space-y-2 text-xs text-[#8E99AA]">
-                  <li>
-                    <button
-                      type="button"
-                      onClick={() => setLegalDoc('security')}
-                      className="hover:text-[#2EE6A6]"
-                    >
-                      Security Overview
-                    </button>
-                  </li>
-                  <li>
-                    <a href="#faq" className="hover:text-[#2EE6A6]">
-                      FAQ
-                    </a>
-                  </li>
-                  <li>
-                    <a href="#contact" className="hover:text-[#2EE6A6]">
-                      Contact Sales
-                    </a>
-                  </li>
-                </ul>
+              <div className="pt-2 flex flex-wrap gap-3">
+                <button
+                  type="button"
+                  onClick={() => enterWorkspace('business', 'business_overview')}
+                  className="px-4 py-2.5 rounded-xl bg-[#0F172A] hover:bg-[#1E293B] dark:bg-[#F8FAFC] dark:text-[#0F172A] dark:hover:bg-[#E2E8F0] text-white text-xs font-semibold transition-colors cursor-pointer"
+                >
+                  Open Business Workspace →
+                </button>
+                <button
+                  type="button"
+                  onClick={() => applyScenarioPreset('business_approvals', true)}
+                  className="px-4 py-2.5 rounded-xl border border-[#E6E4DD] dark:border-[#232F46] text-xs font-semibold hover:bg-[#F2F1EC] dark:hover:bg-[#171F30] transition-colors cursor-pointer"
+                >
+                  Try Approval Queue
+                </button>
               </div>
             </div>
           </div>
+        </section>
+      </main>
 
-          <div className="mt-10 flex flex-wrap items-center justify-between gap-4 border-t border-white/8 pt-6 text-xs text-[#6B7688]">
-            <span>© {new Date().getFullYear()} PACE Financial Platform. All rights reserved.</span>
-            <span>Demo-ready Local Preview · No real payments or cloud credentials collected</span>
+      {/* Clean Editorial Footer */}
+      <footer className="border-t border-[#E6E4DD] dark:border-[#1E293B] py-8">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-[#64748B] dark:text-[#94A3B8]">
+          <div className="flex items-center gap-3">
+            <PaceLogo size="sm" />
+            <span>·</span>
+            <span className="inline-flex items-center gap-1">
+              <Globe className="w-3.5 h-3.5" /> EN / हिन्दी / ગુજરાતી
+            </span>
+          </div>
+          <div className="flex items-center gap-5">
+            <button
+              type="button"
+              onClick={() => onOpenLegal('privacy')}
+              className="hover:text-[#0F172A] dark:hover:text-[#F8FAFC] cursor-pointer"
+            >
+              Privacy
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpenLegal('terms')}
+              className="hover:text-[#0F172A] dark:hover:text-[#F8FAFC] cursor-pointer"
+            >
+              Terms
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpenLegal('security')}
+              className="hover:text-[#0F172A] dark:hover:text-[#F8FAFC] cursor-pointer"
+            >
+              Local Security
+            </button>
           </div>
         </div>
       </footer>
-
-      <LegalModal docKey={legalDoc} onClose={() => setLegalDoc(null)} onSelectDoc={setLegalDoc} />
-      <AuthOnboardingModal
-        open={authModalOpen}
-        initialMode={authInitialMode}
-        currentLanguage={state.preferences.language}
-        currentTheme={state.preferences.theme}
-        onClose={() => setAuthModalOpen(false)}
-        onComplete={(opts) => {
-          setAuthModalOpen(false);
-          completeOnboarding(opts);
-        }}
-      />
     </div>
   );
 };

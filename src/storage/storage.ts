@@ -49,7 +49,7 @@ export interface PaceRepository {
 }
 
 export const DEFAULT_PREFERENCES: UserPreferences = {
-  theme: 'dark',
+  theme: 'light',
   fontSize: 'md',
   language: 'en',
   todayOverride: null,

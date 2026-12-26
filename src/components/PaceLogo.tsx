@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useId } from 'react';
 
 interface PaceLogoProps {
   size?: 'sm' | 'md' | 'lg';
@@ -15,8 +15,8 @@ const SIZE_MAP = {
 };
 
 /**
- * Original geometric PACE brand mark: forward-momentum P-ribbon symbolizing
- * proactive cash-flow pacing and directional clarity.
+ * Sovereign Indigo geometric PACE brand mark:
+ * Indigo-to-Sky rounded badge with crisp white forward-momentum P mark.
  */
 export const PaceLogo: React.FC<PaceLogoProps> = ({
   size = 'md',
@@ -26,6 +26,7 @@ export const PaceLogo: React.FC<PaceLogoProps> = ({
   className = '',
 }) => {
   const dims = SIZE_MAP[size];
+  const gradId = useId();
 
   return (
     <div className={`inline-flex items-center gap-2.5 shrink-0 select-none ${className}`}>
@@ -36,17 +37,20 @@ export const PaceLogo: React.FC<PaceLogoProps> = ({
         fill="none"
         xmlns="http://www.w3.org/2000/svg"
         aria-hidden="true"
-        className="shrink-0"
+        className="shrink-0 shadow-sm rounded-[11px]"
       >
+        <defs>
+          <linearGradient id={gradId} x1="0" y1="0" x2="40" y2="40" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#4F46E5" />
+            <stop offset="58%" stopColor="#6366F1" />
+            <stop offset="100%" stopColor="#0EA5E9" />
+          </linearGradient>
+        </defs>
         <rect
           width="40"
           height="40"
           rx="11"
-          className={
-            variant === 'mono'
-              ? 'fill-[#10141B] dark:fill-[#F3F5F8]'
-              : 'fill-[#0D1A16] dark:fill-[#0F241D]'
-          }
+          fill={variant === 'mono' ? '#0F172A' : `url(#${gradId})`}
         />
         <rect
           x="0.75"
@@ -54,30 +58,30 @@ export const PaceLogo: React.FC<PaceLogoProps> = ({
           width="38.5"
           height="38.5"
           rx="10.25"
-          stroke={variant === 'mono' ? 'currentColor' : '#2EE6A6'}
-          strokeOpacity={variant === 'mono' ? 0.2 : 0.35}
+          stroke="#FFFFFF"
+          strokeOpacity="0.18"
           strokeWidth="1.5"
         />
-        {/* Vertical stem */}
+        {/* Crisp white geometric P stem & bowl */}
         <path
           d="M12.5 29.5V10.5H21.5C25.9183 10.5 29.5 13.8579 29.5 18C29.5 22.1421 25.9183 25.5 21.5 25.5H16.5"
-          stroke={variant === 'mono' ? '#FFFFFF' : '#2EE6A6'}
-          strokeWidth="3.2"
+          stroke="#FFFFFF"
+          strokeWidth="3.3"
           strokeLinecap="round"
           strokeLinejoin="round"
         />
-        {/* Forward momentum chevron inside counter */}
+        {/* Forward momentum chevron */}
         <path
-          d="M19.2 15.2L22.6 18L19.2 20.8"
-          stroke={variant === 'mono' ? '#FFFFFF' : '#E8FFF6'}
-          strokeWidth="2.4"
+          d="M19.4 15.2L22.8 18L19.4 20.8"
+          stroke="#E0F2FE"
+          strokeWidth="2.5"
           strokeLinecap="round"
           strokeLinejoin="round"
         />
-        {/* Forward baseline pulse */}
+        {/* Momentum baseline */}
         <path
           d="M20.5 29.5H28.5"
-          stroke={variant === 'mono' ? '#FFFFFF' : '#14B881'}
+          stroke="#BAE6FD"
           strokeWidth="2.6"
           strokeLinecap="round"
         />
@@ -86,13 +90,13 @@ export const PaceLogo: React.FC<PaceLogoProps> = ({
       {showWordmark && (
         <div className="flex flex-col leading-none">
           <span
-            className={`font-display font-extrabold tracking-tight text-[#10141B] dark:text-[#F3F5F8] ${dims.text}`}
+            className={`font-display font-extrabold tracking-tight text-[#0F172A] dark:text-[#F8FAFC] ${dims.text}`}
           >
             PACE
           </span>
           {showTagline && (
             <span
-              className={`mt-0.5 font-medium text-[#5C6675] dark:text-[#8E99AA] ${dims.tag}`}
+              className={`mt-0.5 font-medium text-[#64748B] dark:text-[#94A3B8] ${dims.tag}`}
             >
               Your money. Your momentum.
             </span>

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { X, ShieldAlert } from 'lucide-react';
 
 export type LegalDocKey =
@@ -99,38 +99,51 @@ const LEGAL_DOCS: Record<
 };
 
 export const LegalModal: React.FC<LegalModalProps> = ({ docKey, onClose, onSelectDoc }) => {
+  useEffect(() => {
+    if (!docKey) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [docKey, onClose]);
+
   if (!docKey) return null;
   const doc = LEGAL_DOCS[docKey];
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#090C14]/70 p-4 backdrop-blur-xs"
       role="dialog"
       aria-modal="true"
       aria-labelledby="legal-modal-title"
+      onClick={onClose}
     >
-      <div className="flex max-h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-[#DCE2EA] bg-white shadow-2xl dark:border-[#242B36] dark:bg-[#13171E]">
-        <div className="flex items-center justify-between border-b border-[#E5E9F0] px-6 py-4 dark:border-[#222832]">
+      <div
+        className="flex max-h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-[#E6E4DD] bg-white shadow-2xl dark:border-[#1E293B] dark:bg-[#111623]"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between border-b border-[#E6E4DD] px-6 py-4 dark:border-[#1E293B]">
           <div>
             <h2
               id="legal-modal-title"
-              className="font-display text-lg font-bold text-[#10141B] dark:text-[#F3F5F8]"
+              className="font-display text-lg font-bold text-[#0F172A] dark:text-[#F8FAFC]"
             >
               {doc.title}
             </h2>
-            <p className="mt-0.5 text-xs text-[#5C6675] dark:text-[#8E99AA]">{doc.updated}</p>
+            <p className="mt-0.5 text-xs text-[#64748B] dark:text-[#94A3B8]">{doc.updated}</p>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close legal document"
-            className="flex h-10 w-10 items-center justify-center rounded-xl text-[#5C6675] transition hover:bg-[#F0F2F6] hover:text-[#10141B] dark:text-[#8E99AA] dark:hover:bg-[#1C222D] dark:hover:text-[#F3F5F8]"
+            className="flex h-10 w-10 items-center justify-center rounded-xl text-[#64748B] transition hover:bg-[#F2F1EC] hover:text-[#0F172A] dark:text-[#94A3B8] dark:hover:bg-[#171F30] dark:hover:text-[#F8FAFC] cursor-pointer"
           >
             <X className="h-5 w-5" />
           </button>
         </div>
 
-        <div className="flex flex-wrap gap-2 border-b border-[#E5E9F0] bg-[#F6F7F9] px-6 py-2.5 dark:border-[#222832] dark:bg-[#0F1318]">
+        <div className="flex flex-wrap gap-2 border-b border-[#E6E4DD] bg-[#F8F7F4] px-6 py-2.5 dark:border-[#1E293B] dark:bg-[#0D121F]">
           {(Object.keys(LEGAL_DOCS) as LegalDocKey[]).map((key) => {
             const active = key === docKey;
             return (
@@ -138,10 +151,10 @@ export const LegalModal: React.FC<LegalModalProps> = ({ docKey, onClose, onSelec
                 key={key}
                 type="button"
                 onClick={() => onSelectDoc(key)}
-                className={`whitespace-nowrap shrink-0 rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+                className={`whitespace-nowrap shrink-0 rounded-lg px-3 py-1.5 text-xs font-medium transition cursor-pointer ${
                   active
-                    ? 'bg-[#0D1A16] text-[#2EE6A6] dark:bg-[#2EE6A6] dark:text-[#071510]'
-                    : 'text-[#4B5563] hover:bg-[#E5E9F0] dark:text-[#9AA5B5] dark:hover:bg-[#1C222D]'
+                    ? 'bg-[#4338CA] text-white dark:bg-[#6366F1]'
+                    : 'text-[#475569] hover:bg-[#E6E4DD] dark:text-[#94A3B8] dark:hover:bg-[#171F30]'
                 }`}
               >
                 {LEGAL_DOCS[key].title.replace(' (Draft)', '')}
@@ -151,8 +164,8 @@ export const LegalModal: React.FC<LegalModalProps> = ({ docKey, onClose, onSelec
         </div>
 
         <div className="overflow-y-auto px-6 py-5 space-y-5">
-          <div className="flex items-start gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3.5 text-xs text-amber-900 dark:text-amber-200">
-            <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+          <div className="flex items-start gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3.5 text-xs text-[#92400E] dark:text-amber-200">
+            <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-[#B45309] dark:text-[#FBBF24]" />
             <p>
               <strong>Transparency notice:</strong> This document is a product draft pending formal
               legal counsel review. PACE currently runs as a client-side local preview with zero
@@ -162,21 +175,21 @@ export const LegalModal: React.FC<LegalModalProps> = ({ docKey, onClose, onSelec
 
           {doc.sections.map((section) => (
             <section key={section.heading} className="space-y-1.5">
-              <h3 className="text-sm font-semibold text-[#10141B] dark:text-[#F3F5F8]">
+              <h3 className="text-sm font-semibold text-[#0F172A] dark:text-[#F8FAFC]">
                 {section.heading}
               </h3>
-              <p className="text-sm leading-relaxed text-[#4B5563] dark:text-[#B4BECE]">
+              <p className="text-sm leading-relaxed text-[#475569] dark:text-[#94A3B8]">
                 {section.body}
               </p>
             </section>
           ))}
         </div>
 
-        <div className="flex justify-end border-t border-[#E5E9F0] px-6 py-3.5 dark:border-[#222832]">
+        <div className="flex justify-end border-t border-[#E6E4DD] px-6 py-3.5 dark:border-[#1E293B]">
           <button
             type="button"
             onClick={onClose}
-            className="whitespace-nowrap shrink-0 rounded-xl bg-[#0F172A] px-4 py-2 text-sm font-semibold text-white transition hover:opacity-90 dark:bg-[#2EE6A6] dark:text-[#071510]"
+            className="whitespace-nowrap shrink-0 rounded-xl bg-[#4338CA] hover:bg-[#3730A3] dark:bg-[#6366F1] dark:hover:bg-[#818CF8] px-4 py-2 text-sm font-semibold text-white transition cursor-pointer"
           >
             Close
           </button>

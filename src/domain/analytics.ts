@@ -3,7 +3,7 @@ import {
   type ExpenseCategory,
   type Transaction,
 } from './types';
-import { addDays, addMonthsToMonthKey, getMonthKey } from './dates';
+import { addDays, addMonthsToMonthKey, formatShortDate, getMonthKey } from './dates';
 
 export interface CategoryBreakdownItem {
   category: ExpenseCategory;
@@ -16,6 +16,7 @@ export interface CategoryBreakdownItem {
 
 export interface MonthlyTrendPoint {
   monthKey: string;
+  label?: string;
   incomePaise: number;
   expensePaise: number;
   netPaise: number;
@@ -77,10 +78,12 @@ export interface AnalyticsSummary {
 export function calculateAnalytics(
   transactions: Transaction[],
   today: string,
-  trendMonthsCount = 6
+  trendMonthsCount = 6,
+  asOfDate: string = today
 ): AnalyticsSummary {
   const monthKey = getMonthKey(today);
   const previousMonthKey = addMonthsToMonthKey(monthKey, -1);
+  const asOfMonthKey = getMonthKey(asOfDate);
 
   let totalIncomePaise = 0;
   let totalExpensePaise = 0;
@@ -108,6 +111,8 @@ export function calculateAnalytics(
     if (tx.type === 'transfer') continue;
 
     const mk = getMonthKey(tx.date);
+    if (mk === asOfMonthKey && tx.date > asOfDate) continue;
+
     const bucket = trendMap.get(mk);
     if (bucket) {
       if (tx.type === 'income') bucket.income += tx.amountPaise;
@@ -182,7 +187,7 @@ export function calculateAnalytics(
       const deviationPercent = Math.round(
         ((item.amountPaise - baselineAvgPaise) / baselineAvgPaise) * 100
       );
-      if (deviationPercent >= 12) {
+      if (deviationPercent >= 25) {
         anomalies.push({
           category: item.category,
           currentPaise: item.amountPaise,
@@ -237,12 +242,6 @@ export function calculateRangeAnalytics(
     '6m': 179,
     '12m': 364,
   };
-  const monthsLookup: Record<AnalyticsRange, number> = {
-    '30d': 3,
-    '90d': 4,
-    '6m': 6,
-    '12m': 12,
-  };
 
   const startDate = addDays(today, -daysLookup[range]);
   const endDate = today;
@@ -252,9 +251,11 @@ export function calculateRangeAnalytics(
   const catMap = new Map<ExpenseCategory, number>();
   for (const cat of EXPENSE_CATEGORIES) catMap.set(cat, 0);
 
+  const rangeTxs: Transaction[] = [];
   for (const tx of transactions) {
     if (tx.type === 'transfer') continue;
     if (tx.date < startDate || tx.date > endDate) continue;
+    rangeTxs.push(tx);
     if (tx.type === 'income') {
       incomePaise += tx.amountPaise;
     } else if (tx.type === 'expense') {
@@ -273,7 +274,68 @@ export function calculateRangeAnalytics(
     };
   }).sort((a, b) => b.amountPaise - a.amountPaise);
 
-  const monthSeries = calculateAnalytics(transactions, today, monthsLookup[range]).monthlyTrend;
+  let trendPoints: MonthlyTrendPoint[];
+
+  if (range === '30d') {
+    // 5 weekly buckets strictly aligned to [startDate, endDate]
+    const buckets: Array<{ start: string; end: string; label: string; income: number; expense: number }> = [];
+    for (let i = 0; i < 5; i += 1) {
+      const bStart = addDays(startDate, i * 6);
+      const bEnd = i === 4 ? endDate : addDays(startDate, i * 6 + 5);
+      buckets.push({
+        start: bStart,
+        end: bEnd > endDate ? endDate : bEnd,
+        label: formatShortDate(bStart, 'en'),
+        income: 0,
+        expense: 0,
+      });
+    }
+    for (const tx of rangeTxs) {
+      const bucket = buckets.find((b) => tx.date >= b.start && tx.date <= b.end);
+      if (bucket) {
+        if (tx.type === 'income') bucket.income += tx.amountPaise;
+        else if (tx.type === 'expense') bucket.expense += tx.amountPaise;
+      }
+    }
+    trendPoints = buckets.map((b) => ({
+      monthKey: b.start.slice(0, 7),
+      label: b.label,
+      incomePaise: b.income,
+      expensePaise: b.expense,
+      netPaise: b.income - b.expense,
+    }));
+  } else {
+    // Monthly buckets strictly spanning startDate..endDate
+    const startMk = getMonthKey(startDate);
+    const endMk = getMonthKey(endDate);
+    const monthKeys: string[] = [];
+    let cur = startMk;
+    let safety = 0;
+    while (cur <= endMk && safety < 24) {
+      monthKeys.push(cur);
+      cur = addMonthsToMonthKey(cur, 1);
+      safety += 1;
+    }
+    const map = new Map<string, { income: number; expense: number }>();
+    for (const mk of monthKeys) map.set(mk, { income: 0, expense: 0 });
+    for (const tx of rangeTxs) {
+      const b = map.get(getMonthKey(tx.date));
+      if (b) {
+        if (tx.type === 'income') b.income += tx.amountPaise;
+        else if (tx.type === 'expense') b.expense += tx.amountPaise;
+      }
+    }
+    trendPoints = monthKeys.map((mk) => {
+      const b = map.get(mk) ?? { income: 0, expense: 0 };
+      return {
+        monthKey: mk,
+        incomePaise: b.income,
+        expensePaise: b.expense,
+        netPaise: b.income - b.expense,
+      };
+    });
+  }
+
   const netPaise = incomePaise - expensePaise;
   const savingsRatePercent =
     incomePaise > 0 ? Math.round((netPaise / incomePaise) * 100) : null;
@@ -287,7 +349,7 @@ export function calculateRangeAnalytics(
     netPaise,
     savingsRatePercent,
     categoryTotals,
-    trendPoints: monthSeries,
+    trendPoints,
   };
 }
 

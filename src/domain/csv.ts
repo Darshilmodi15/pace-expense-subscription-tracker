@@ -19,16 +19,38 @@ export const SUBSCRIPTION_CSV_HEADERS = [
   'status',
 ] as const;
 
-export function escapeCsvField(value: string): string {
-  if (/[",\r\n]/.test(value)) {
-    return `"${value.replace(/"/g, '""')}"`;
+/**
+ * Neutralizes spreadsheet formula injection by prefixing cells beginning with =, +, -, @ with a single quote.
+ */
+export function sanitizeCsvFormulaCell(value: string): string {
+  if (/^[=+\-@]/.test(value)) {
+    return `'${value}`;
   }
   return value;
 }
 
-export function exportTransactionsToCsv(transactions: Transaction[]): string {
+export function escapeCsvField(value: string): string {
+  const safe = sanitizeCsvFormulaCell(value);
+  if (/[",\r\n]/.test(safe)) {
+    return `"${safe.replace(/"/g, '""')}"`;
+  }
+  return safe;
+}
+
+export interface ExportCsvOptions {
+  excludeTransfers?: boolean;
+}
+
+export function exportTransactionsToCsv(
+  transactions: Transaction[],
+  options: ExportCsvOptions = {}
+): string {
+  const { excludeTransfers = true } = options;
   const lines: string[] = [TRANSACTION_CSV_HEADERS.join(',')];
-  const sorted = [...transactions].sort((a, b) => b.date.localeCompare(a.date));
+  const filtered = excludeTransfers
+    ? transactions.filter((tx) => tx.type !== 'transfer')
+    : transactions;
+  const sorted = [...filtered].sort((a, b) => b.date.localeCompare(a.date));
   for (const tx of sorted) {
     const row = [
       tx.date,
@@ -157,19 +179,28 @@ export function importTransactionsFromCsv(
   }
 
   const header = rows[0].map((h) => h.trim().toLowerCase());
-  const expected = [...TRANSACTION_CSV_HEADERS];
-  const headerMatches =
-    header.length === expected.length &&
-    expected.every((col, idx) => header[idx] === col);
+  const colIndex = new Map<string, number>();
+  header.forEach((col, idx) => {
+    if (!colIndex.has(col)) colIndex.set(col, idx);
+  });
 
-  if (!headerMatches) {
+  const missingCols = TRANSACTION_CSV_HEADERS.filter((req) => !colIndex.has(req));
+  if (missingCols.length > 0) {
     return {
       imported: [],
       skippedDuplicates: 0,
       rejected: [],
-      headerError: `Invalid CSV headers. Expected exact columns: ${TRANSACTION_CSV_HEADERS.join(',')}`,
+      headerError: `Missing required CSV columns: ${missingCols.join(', ')}. Expected: ${TRANSACTION_CSV_HEADERS.join(', ')}`,
     };
   }
+
+  const dateIdx = colIndex.get('date')!;
+  const typeIdx = colIndex.get('type')!;
+  const categoryIdx = colIndex.get('category')!;
+  const amountIdx = colIndex.get('amount')!;
+  const noteIdx = colIndex.get('note')!;
+  const recurringIdx = colIndex.get('recurring');
+  const minCols = Math.max(dateIdx, typeIdx, categoryIdx, amountIdx, noteIdx) + 1;
 
   const seenKeys = new Set<string>(
     existingTransactions.map((tx) =>
@@ -186,20 +217,26 @@ export function importTransactionsFromCsv(
     const cols = rows[i];
     const rawPreview = cols.join(', ').slice(0, 80);
 
-    if (cols.length !== 5) {
+    if (cols.length < minCols) {
       rejected.push({
         rowNumber,
-        reason: `Expected 5 columns, found ${cols.length}.`,
+        reason: `Expected at least ${minCols} columns, found ${cols.length}.`,
         rawPreview,
       });
       continue;
     }
 
-    const date = cols[0].trim();
-    const rawType = cols[1].trim().toLowerCase();
-    const rawCategory = cols[2].trim();
-    const rawAmount = cols[3].trim();
-    const note = cols[4].trim();
+    const date = cols[dateIdx].trim();
+    const rawType = cols[typeIdx].trim().toLowerCase();
+    const rawCategory = cols[categoryIdx].trim();
+    const rawAmount = cols[amountIdx].trim();
+    const note = cols[noteIdx].trim();
+    const rawRecurring =
+      recurringIdx !== undefined && recurringIdx < cols.length
+        ? cols[recurringIdx].trim().toLowerCase()
+        : '';
+    const recurring =
+      rawRecurring === 'yes' || rawRecurring === 'true' || rawRecurring === '1';
 
     if (!isValidDateString(date)) {
       rejected.push({
@@ -210,10 +247,10 @@ export function importTransactionsFromCsv(
       continue;
     }
 
-    if (rawType !== 'expense' && rawType !== 'income') {
+    if (rawType !== 'expense' && rawType !== 'income' && rawType !== 'transfer') {
       rejected.push({
         rowNumber,
-        reason: `Invalid type "${cols[1].trim()}". Must be "expense" or "income".`,
+        reason: `Invalid type "${cols[typeIdx].trim()}". Must be "expense", "income", or "transfer".`,
         rawPreview,
       });
       continue;
@@ -231,6 +268,8 @@ export function importTransactionsFromCsv(
         continue;
       }
       category = 'Income';
+    } else if (type === 'transfer') {
+      category = 'Transfer';
     } else {
       const matched = EXPENSE_CAT_LOOKUP.get(rawCategory.toLowerCase());
       if (!matched) {
@@ -268,7 +307,7 @@ export function importTransactionsFromCsv(
       category,
       amountPaise,
       note,
-      recurring: false,
+      recurring,
     });
   }
 

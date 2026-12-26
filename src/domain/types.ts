@@ -256,4 +256,4 @@ export type NavScreen =
   | 'business_team'
   | 'settings';
 
-export const APP_VERSION = '2.0.0';
+export const APP_VERSION = '3.0.0';

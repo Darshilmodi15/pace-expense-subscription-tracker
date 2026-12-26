@@ -1,23 +1,24 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import {
   AlertTriangle,
-  ArrowLeftRight,
   ArrowRight,
+  Calculator,
+  CalendarClock,
   CheckCircle2,
-  Landmark,
-  Lightbulb,
-  PiggyBank,
+  CreditCard,
+  Plus,
   Receipt,
   Repeat,
-  ShieldAlert,
+  ShieldCheck,
+  Sparkles,
+  Target,
   TrendingUp,
 } from 'lucide-react';
 import { useApp } from '../contexts/AppContext';
 import { formatINR } from '../domain/money';
-import { formatDisplayDate } from '../domain/dates';
-import { evaluateBill } from '../domain/bills';
+import { formatMonthLabel, formatShortDate, getMonthKey, parseDateParts } from '../domain/dates';
 import { translateCategory } from '../i18n/translations';
-import { formatFinancialInsight } from '../utils/formatInsight';
+import { analyzeSubscriptionWaste, detectPotentialSubscriptions } from '../domain/smartParser';
 
 export const OverviewScreen: React.FC = () => {
   const {
@@ -27,655 +28,865 @@ export const OverviewScreen: React.FC = () => {
     safeToSpend,
     forecast,
     budgetsSummary,
-    analytics,
+    healthSummary,
     monthlyBurnPaise,
     yearlyCommitmentPaise,
     upcomingRenewals,
     accountsOverview,
     goalsSummary,
-    setActiveScreen,
+    cautiousMode,
+    setCautiousMode,
     openQuickAdd,
+    openSubscriptionModal,
+    openAffordability,
     paySubscriptionNow,
+    setActiveScreen,
+    navigateToTransactionsFiltered,
     t,
   } = useApp();
 
   const lang = state.preferences.language;
-  const activeSubCount = state.subscriptions.filter((s) => s.status === 'active').length;
+  const monthKey = getMonthKey(today);
+  const monthLabel = formatMonthLabel(monthKey, lang);
 
-  const recentTransactions = [...scopedTransactions]
-    .sort((a, b) => b.date.localeCompare(a.date))
-    .slice(0, 6);
+  const wasteReport = useMemo(
+    () => analyzeSubscriptionWaste(state.subscriptions),
+    [state.subscriptions]
+  );
 
-  const upcomingBills = state.bills
-    .filter((b) => b.workspace === 'personal' && b.status === 'unpaid')
-    .map((b) => ({ bill: b, urgency: evaluateBill(b, today) }))
-    .filter((x) => x.urgency.urgency === 'overdue' || x.urgency.urgency === 'due-soon');
-  const upcomingBillsTotalPaise = upcomingBills.reduce((sum, x) => sum + x.bill.amountPaise, 0);
+  const detectedSubs = useMemo(
+    () => detectPotentialSubscriptions(scopedTransactions, state.subscriptions),
+    [scopedTransactions, state.subscriptions]
+  );
 
-  const insightText = formatFinancialInsight(analytics.insight, lang);
+  const unpaidBillsCount = useMemo(
+    () =>
+      state.bills.filter(
+        (b) => b.workspace === 'personal' && b.status === 'unpaid'
+      ).length,
+    [state.bills]
+  );
 
-  // Progress bar for forecast vs budget
-  const forecastRatio =
-    forecast.availableBudgetPaise && forecast.availableBudgetPaise > 0
-      ? Math.min(130, Math.round((forecast.projectedTotalPaise / forecast.availableBudgetPaise) * 100))
+  // Build daily cumulative spend points for the Month-End Forecast SVG Curve
+  const burnCurveData = useMemo(() => {
+    const totalDays = forecast.daysInMonth;
+    const currentDay = Math.max(1, Math.min(totalDays, forecast.dayOfMonth));
+    const dailyExpenses = new Array<number>(totalDays + 1).fill(0);
+
+    for (const tx of scopedTransactions) {
+      if (tx.type !== 'expense') continue;
+      if (getMonthKey(tx.date) !== monthKey) continue;
+      if (tx.date > today) continue;
+      const d = parseDateParts(tx.date)?.day ?? 1;
+      if (d >= 1 && d <= totalDays) {
+        dailyExpenses[d] += tx.amountPaise;
+      }
+    }
+
+    const actualPoints: Array<{ day: number; value: number }> = [];
+    let running = 0;
+    for (let d = 1; d <= currentDay; d += 1) {
+      running += dailyExpenses[d];
+      actualPoints.push({ day: d, value: running });
+    }
+
+    const maxVal = Math.max(
+      forecast.projectedTotalPaise,
+      forecast.availableBudgetPaise ?? 0,
+      running,
+      100_000
+    ) * 1.12;
+
+    const W = 440;
+    const H = 140;
+    const padX = 12;
+    const padY = 14;
+    const plotW = W - padX * 2;
+    const plotH = H - padY * 2;
+
+    const toX = (day: number) =>
+      padX + ((day - 1) / Math.max(1, totalDays - 1)) * plotW;
+    const toY = (val: number) =>
+      padY + plotH - (Math.min(maxVal, Math.max(0, val)) / maxVal) * plotH;
+
+    const actualPath = actualPoints
+      .map((pt, idx) => `${idx === 0 ? 'M' : 'L'} ${toX(pt.day).toFixed(1)} ${toY(pt.value).toFixed(1)}`)
+      .join(' ');
+
+    const lastActualX = toX(currentDay);
+    const lastActualY = toY(running);
+    const areaPath =
+      actualPoints.length > 0
+        ? `${actualPath} L ${lastActualX.toFixed(1)} ${(padY + plotH).toFixed(1)} L ${toX(1).toFixed(1)} ${(padY + plotH).toFixed(1)} Z`
+        : '';
+
+    const projectedEndX = toX(totalDays);
+    const projectedEndY = toY(forecast.projectedTotalPaise);
+    const projectedPath = `M ${lastActualX.toFixed(1)} ${lastActualY.toFixed(1)} L ${projectedEndX.toFixed(1)} ${projectedEndY.toFixed(1)}`;
+
+    const budgetY =
+      forecast.availableBudgetPaise !== null
+        ? toY(forecast.availableBudgetPaise)
+        : null;
+
+    return {
+      W,
+      H,
+      actualPath,
+      areaPath,
+      projectedPath,
+      lastActualX,
+      lastActualY,
+      projectedEndX,
+      projectedEndY,
+      budgetY,
+      currentDay,
+      totalDays,
+    };
+  }, [scopedTransactions, forecast, monthKey, today]);
+
+  const activeDailyPaise = cautiousMode
+    ? safeToSpend.cautiousDailyPaise
+    : safeToSpend.dailyPaise;
+  const activeRemainingPaise = cautiousMode
+    ? safeToSpend.cautiousRemainingPaise
+    : safeToSpend.remainingPaise;
+
+  const usedPercent =
+    safeToSpend.availableBudgetPaise && safeToSpend.availableBudgetPaise > 0
+      ? Math.round((safeToSpend.spentThisMonthPaise / safeToSpend.availableBudgetPaise) * 100)
       : 0;
-  const actualRatio =
-    forecast.availableBudgetPaise && forecast.availableBudgetPaise > 0
-      ? Math.min(100, Math.round((forecast.actualSpentPaise / forecast.availableBudgetPaise) * 100))
-      : 0;
+  const clampedRingPct = Math.max(0, Math.min(100, usedPercent));
+  const ringR = 54;
+  const ringCirc = 2 * Math.PI * ringR;
+  const ringDashOffset = ringCirc - (clampedRingPct / 100) * ringCirc;
+  const ringStroke =
+    usedPercent >= 100 ? '#BE123C' : usedPercent >= 80 ? '#B45309' : '#4338CA';
+
+  const recentTxs = useMemo(
+    () =>
+      [...scopedTransactions]
+        .sort((a, b) => b.date.localeCompare(a.date))
+        .slice(0, 5),
+    [scopedTransactions]
+  );
+
+  const healthColor =
+    healthSummary.score >= 80
+      ? 'text-[#047857] dark:text-[#34D399]'
+      : healthSummary.score >= 65
+        ? 'text-[#4338CA] dark:text-[#818CF8]'
+        : healthSummary.score >= 45
+          ? 'text-[#B45309] dark:text-[#FBBF24]'
+          : 'text-[#BE123C] dark:text-[#FB7185]';
 
   return (
     <div className="space-y-6">
-      {/* Page Header */}
-      <div>
-        <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-[#10141B] dark:text-[#F3F5F8]">
-          {t('overviewTitle')}
-        </h1>
-        <p className="mt-1 text-sm text-[#4B5563] dark:text-[#9AA3B2]">
-          {t('overviewSubtitle')}
-        </p>
+      {/* Header Row */}
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="font-display text-2xl sm:text-3xl font-extrabold tracking-tight">
+            {t('overviewTitle')}
+          </h1>
+          <p className="text-sm text-[#64748B] dark:text-[#94A3B8] mt-0.5">
+            {monthLabel} · {t('overviewSubtitle')}
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={openAffordability}
+          className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[42px] rounded-xl border border-[#4338CA]/30 dark:border-[#6366F1]/40 bg-[#EEF2FF] dark:bg-[#6366F1]/16 text-[#3730A3] dark:text-[#A5B4FC] hover:bg-[#E0E7FF] dark:hover:bg-[#6366F1]/25 text-xs font-semibold transition-colors cursor-pointer"
+        >
+          <Calculator className="w-4 h-4" />
+          {t('affordabilityCta')}
+        </button>
       </div>
 
-      {/* Focal Anchor Row: Safe-to-Spend Hero + Month-End Forecast */}
+      {/* HERO BENTO ROW 1: Safe-to-Spend SVG Ring (5 cols) + Month-End Burn Curve (7 cols) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
-        {/* Dominant Focal Card: Safe-to-Spend */}
+        {/* Left Card: Safe-to-Spend SVG Progress Ring */}
         <section
-          aria-labelledby="safe-to-spend-heading"
-          className="lg:col-span-7 rounded-2xl bg-white dark:bg-[#15181E] border border-[#E4E7EC] dark:border-[#252A34] p-6 flex flex-col justify-between"
+          data-tour="safe-to-spend"
+          className="lg:col-span-5 pace-card rounded-2xl p-6 flex flex-col justify-between gap-5"
         >
-          <div>
-            <div className="flex items-center justify-between gap-3">
-              <h2
-                id="safe-to-spend-heading"
-                className="text-sm font-semibold text-[#4B5563] dark:text-[#9AA3B2]"
-              >
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h2 className="font-display text-sm font-bold text-[#475569] dark:text-[#94A3B8]">
                 {t('safeToSpendTitle')}
               </h2>
-              <span className="text-xs font-mono text-[#6B7280] dark:text-[#848E9F] tabular-nums">
+              <p className="text-xs text-[#64748B] dark:text-[#94A3B8]">
                 {t('daysLeftLabel', { days: safeToSpend.daysLeftIncludingToday })}
-              </span>
+              </p>
             </div>
 
-            {safeToSpend.hasBudget && safeToSpend.dailyPaise !== null ? (
-              <>
-                <div className="mt-4 flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                  <span
-                    data-testid="safe-to-spend-daily"
-                    className="font-mono text-4xl sm:text-5xl font-bold tracking-tight tabular-nums text-[#0A875D] dark:text-[#2EE6A6]"
-                  >
-                    {formatINR(safeToSpend.dailyPaise, { lang })}
-                  </span>
-                  <span className="text-sm text-[#6B7280] dark:text-[#848E9F]">
-                    {t('perDayRemaining')}
-                  </span>
-                </div>
-
-                {/* Cautious Safe-to-Spend figure */}
-                <div className="mt-5 pt-4 border-t border-[#E4E7EC] dark:border-[#252A34] flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <div>
-                    <div className="text-xs font-medium text-[#4B5563] dark:text-[#9AA3B2]">
-                      {t('cautiousDailyLabel')}
-                    </div>
-                    <p className="text-xs text-[#6B7280] dark:text-[#7D8696] mt-0.5">
-                      {t('cautiousHelper', {
-                        amount: formatINR(safeToSpend.unpaidRenewalsDuePaise, { lang }),
-                      })}
-                    </p>
-                  </div>
-                  <div
-                    data-testid="safe-to-spend-cautious"
-                    className="font-mono text-xl font-semibold tabular-nums text-[#10141B] dark:text-[#F3F5F8] whitespace-nowrap"
-                  >
-                    {formatINR(safeToSpend.cautiousDailyPaise ?? 0, { lang })}
-                    <span className="text-xs font-sans font-normal text-[#6B7280] dark:text-[#848E9F] ml-1.5">
-                      {t('perDayRemaining')}
-                    </span>
-                  </div>
-                </div>
-              </>
-            ) : (
-              <div className="mt-5 py-4">
-                <p className="text-base font-medium text-[#10141B] dark:text-[#F3F5F8]">
-                  {t('noBudgetSet')}
-                </p>
-                <button
-                  type="button"
-                  onClick={() => setActiveScreen('budgets')}
-                  className="mt-3 min-h-[44px] px-4 py-2 rounded-xl bg-[#0A875D] dark:bg-[#2EE6A6] text-white dark:text-[#062017] text-sm font-semibold inline-flex items-center gap-2 cursor-pointer"
-                >
-                  <span>{t('setBudgetNow')}</span>
-                  <ArrowRight className="w-4 h-4" />
-                </button>
-              </div>
-            )}
-          </div>
-
-          {/* 3-Column Bottom Strip separated by hairline divider (no nested cards) */}
-          <div className="mt-6 pt-4 border-t border-[#E4E7EC] dark:border-[#252A34] grid grid-cols-3 gap-4">
-            <div>
-              <div className="text-xs text-[#6B7280] dark:text-[#848E9F]">
-                {t('availableBudgetLabel')}
-              </div>
-              <div className="mt-1 font-mono text-sm sm:text-base font-semibold tabular-nums">
-                {safeToSpend.availableBudgetPaise !== null
-                  ? formatINR(safeToSpend.availableBudgetPaise, { lang })
-                  : '—'}
-              </div>
-            </div>
-            <div>
-              <div className="text-xs text-[#6B7280] dark:text-[#848E9F]">
-                {t('spentThisMonthLabel')}
-              </div>
-              <div className="mt-1 font-mono text-sm sm:text-base font-semibold tabular-nums">
-                {formatINR(safeToSpend.spentThisMonthPaise, { lang })}
-              </div>
-            </div>
-            <div>
-              <div className="text-xs text-[#6B7280] dark:text-[#848E9F]">
-                {t('remainingBudgetLabel')}
-              </div>
-              <div
-                className={`mt-1 font-mono text-sm sm:text-base font-semibold tabular-nums ${
-                  safeToSpend.remainingPaise !== null && safeToSpend.remainingPaise < 0
-                    ? 'text-rose-600 dark:text-rose-400'
-                    : ''
+            {/* Interactive Standard | Cautious Segmented Toggle */}
+            <div
+              className="inline-flex items-center p-0.5 rounded-lg bg-[#F2F1EC] dark:bg-[#090C14] border border-[#E6E4DD] dark:border-[#1E293B]"
+              role="group"
+              aria-label="Safe to spend calculation mode"
+            >
+              <button
+                type="button"
+                onClick={() => setCautiousMode(false)}
+                className={`px-2.5 py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
+                  !cautiousMode
+                    ? 'bg-white dark:bg-[#171F30] text-[#0F172A] dark:text-[#F8FAFC] shadow-xs'
+                    : 'text-[#64748B] dark:text-[#94A3B8]'
                 }`}
               >
-                {safeToSpend.remainingPaise !== null
-                  ? formatINR(safeToSpend.remainingPaise, { lang })
-                  : '—'}
-              </div>
+                Standard
+              </button>
+              <button
+                type="button"
+                onClick={() => setCautiousMode(true)}
+                className={`px-2.5 py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
+                  cautiousMode
+                    ? 'bg-white dark:bg-[#171F30] text-[#4338CA] dark:text-[#A5B4FC] shadow-xs'
+                    : 'text-[#64748B] dark:text-[#94A3B8]'
+                }`}
+              >
+                Cautious
+              </button>
             </div>
           </div>
+
+          {safeToSpend.hasBudget ? (
+            <>
+              <div className="flex flex-col sm:flex-row items-center gap-5">
+                <div className="relative w-32 h-32 shrink-0">
+                  <svg viewBox="0 0 128 128" className="w-full h-full -rotate-90">
+                    <circle
+                      cx="64"
+                      cy="64"
+                      r={ringR}
+                      fill="none"
+                      stroke="currentColor"
+                      className="text-[#E6E4DD] dark:text-[#1E293B]"
+                      strokeWidth="10"
+                    />
+                    <circle
+                      cx="64"
+                      cy="64"
+                      r={ringR}
+                      fill="none"
+                      stroke={ringStroke}
+                      strokeWidth="10"
+                      strokeLinecap="round"
+                      strokeDasharray={ringCirc}
+                      strokeDashoffset={ringDashOffset}
+                      className="transition-all duration-300"
+                    />
+                  </svg>
+                  <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
+                    <span className="font-mono text-xl font-bold">{usedPercent}%</span>
+                    <span className="text-[11px] text-[#64748B] dark:text-[#94A3B8]">of budget</span>
+                  </div>
+                </div>
+
+                <div className="flex-1 text-center sm:text-left min-w-0">
+                  <div className="monetary-value font-mono text-3xl sm:text-4xl font-extrabold tracking-tight text-[#0F172A] dark:text-[#F8FAFC]">
+                    {activeDailyPaise !== null
+                      ? formatINR(activeDailyPaise, { showDecimals: 'never', lang })
+                      : '—'}
+                  </div>
+                  <p className="text-xs text-[#64748B] dark:text-[#94A3B8] mt-1">
+                    {t('perDayRemaining')}
+                    {cautiousMode && safeToSpend.unpaidRenewalsDuePaise > 0 && (
+                      <span>
+                        {' '}
+                        · reserves{' '}
+                        <span className="monetary-value font-mono font-semibold text-[#B45309] dark:text-[#FBBF24]">
+                          {formatINR(safeToSpend.unpaidRenewalsDuePaise, {
+                            showDecimals: 'never',
+                            lang,
+                          })}
+                        </span>
+                      </span>
+                    )}
+                  </p>
+                  {budgetsSummary.overall.openingCarryOverPaise !== 0 && (
+                    <p
+                      className={`text-xs font-medium mt-2 ${
+                        budgetsSummary.overall.openingCarryOverPaise > 0
+                          ? 'text-[#047857] dark:text-[#34D399]'
+                          : 'text-[#BE123C] dark:text-[#FB7185]'
+                      }`}
+                    >
+                      Carry-over:{' '}
+                      <span className="monetary-value font-mono font-semibold">
+                        {formatINR(budgetsSummary.overall.openingCarryOverPaise, {
+                          showSign: true,
+                          showDecimals: 'never',
+                          lang,
+                        })}
+                      </span>
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-3 pt-4 border-t border-[#E6E4DD] dark:border-[#1E293B] text-xs">
+                <div>
+                  <span className="text-[#64748B] dark:text-[#94A3B8] block">
+                    {t('availableBudgetLabel')}
+                  </span>
+                  <span className="monetary-value font-mono font-bold text-sm">
+                    {formatINR(safeToSpend.availableBudgetPaise ?? 0, {
+                      showDecimals: 'never',
+                      lang,
+                    })}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-[#64748B] dark:text-[#94A3B8] block">
+                    {t('spentThisMonthLabel')}
+                  </span>
+                  <span className="monetary-value font-mono font-bold text-sm">
+                    {formatINR(safeToSpend.spentThisMonthPaise, {
+                      showDecimals: 'never',
+                      lang,
+                    })}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-[#64748B] dark:text-[#94A3B8] block">
+                    {t('remainingBudgetLabel')}
+                  </span>
+                  <span
+                    className={`monetary-value font-mono font-bold text-sm ${
+                      (activeRemainingPaise ?? 0) < 0
+                        ? 'text-[#BE123C] dark:text-[#FB7185]'
+                        : 'text-[#047857] dark:text-[#34D399]'
+                    }`}
+                  >
+                    {formatINR(activeRemainingPaise ?? 0, {
+                      showDecimals: 'never',
+                      lang,
+                    })}
+                  </span>
+                </div>
+              </div>
+            </>
+          ) : (
+            <div className="py-6 text-center space-y-3">
+              <p className="text-sm text-[#64748B] dark:text-[#94A3B8]">{t('noBudgetSet')}</p>
+              <button
+                type="button"
+                onClick={() => setActiveScreen('budgets')}
+                className="px-4 py-2 rounded-xl bg-[#4338CA] dark:bg-[#6366F1] text-white text-xs font-semibold cursor-pointer"
+              >
+                {t('setBudgetNow')}
+              </button>
+            </div>
+          )}
         </section>
 
-        {/* Month-End Forecast Panel */}
+        {/* Right Card: Month-End Forecast Daily Burn-Rate SVG Curve */}
         <section
-          aria-labelledby="forecast-heading"
-          className="lg:col-span-5 rounded-2xl bg-white dark:bg-[#15181E] border border-[#E4E7EC] dark:border-[#252A34] p-6 flex flex-col justify-between"
+          data-tour="forecast-curve"
+          className="lg:col-span-7 pace-card rounded-2xl p-6 flex flex-col justify-between gap-4"
         >
-          <div>
-            <div className="flex items-center justify-between gap-2">
-              <h2
-                id="forecast-heading"
-                className="text-sm font-semibold text-[#4B5563] dark:text-[#9AA3B2]"
-              >
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h2 className="font-display text-sm font-bold text-[#475569] dark:text-[#94A3B8]">
                 {t('forecastTitle')}
               </h2>
-              {forecast.availableBudgetPaise !== null && (
-                <span
-                  className={`inline-flex items-center gap-1.5 text-xs font-semibold ${
-                    forecast.isEarlyOverspendWarning
-                      ? 'text-rose-600 dark:text-rose-400'
-                      : 'text-[#0A875D] dark:text-[#2EE6A6]'
-                  }`}
-                >
-                  {forecast.isEarlyOverspendWarning ? (
-                    <ShieldAlert className="w-3.5 h-3.5" aria-hidden="true" />
-                  ) : (
-                    <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
-                  )}
-                  <span>
+              <div className="flex items-baseline gap-3 mt-1">
+                <span className="monetary-value font-mono text-2xl sm:text-3xl font-extrabold">
+                  {formatINR(forecast.projectedTotalPaise, { showDecimals: 'never', lang })}
+                </span>
+                {forecast.deltaAgainstBudgetPaise !== null && (
+                  <span
+                    className={`text-xs font-semibold ${
+                      forecast.isEarlyOverspendWarning
+                        ? 'text-[#BE123C] dark:text-[#FB7185]'
+                        : 'text-[#047857] dark:text-[#34D399]'
+                    }`}
+                  >
                     {forecast.isEarlyOverspendWarning
-                      ? t('earlyOverspendWarning')
-                      : t('onTrackLabel')}
+                      ? t('overByLabel', {
+                          amount: formatINR(Math.abs(forecast.deltaAgainstBudgetPaise), {
+                            showDecimals: 'never',
+                            lang,
+                          }),
+                        })
+                      : t('underByLabel', {
+                          amount: formatINR(forecast.deltaAgainstBudgetPaise, {
+                            showDecimals: 'never',
+                            lang,
+                          }),
+                        })}
                   </span>
+                )}
+              </div>
+            </div>
+
+            <div className="flex items-center gap-3 text-[11px] font-medium text-[#64748B] dark:text-[#94A3B8]">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-0.5 bg-[#4338CA] dark:bg-[#6366F1]" /> Actual
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-0.5 border-t-2 border-dashed border-[#0EA5E9]" /> Projected
+              </span>
+              {forecast.availableBudgetPaise !== null && (
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="w-2.5 h-0.5 border-t-2 border-dashed border-[#B45309]" /> Budget Cap
                 </span>
               )}
             </div>
-
-            <div className="mt-4">
-              <div
-                data-testid="forecast-projected"
-                className="font-mono text-3xl font-bold tabular-nums text-[#10141B] dark:text-[#F3F5F8]"
-              >
-                {formatINR(forecast.projectedTotalPaise, { lang })}
-              </div>
-              {forecast.deltaAgainstBudgetPaise !== null ? (
-                <p
-                  className={`mt-1 text-xs font-medium ${
-                    forecast.deltaAgainstBudgetPaise < 0
-                      ? 'text-rose-600 dark:text-rose-400'
-                      : 'text-[#0A875D] dark:text-[#2EE6A6]'
-                  }`}
-                >
-                  {forecast.deltaAgainstBudgetPaise < 0
-                    ? t('overByLabel', {
-                        amount: formatINR(Math.abs(forecast.deltaAgainstBudgetPaise), { lang }),
-                      })
-                    : t('underByLabel', {
-                        amount: formatINR(forecast.deltaAgainstBudgetPaise, { lang }),
-                      })}
-                </p>
-              ) : (
-                <p className="mt-1 text-xs text-[#6B7280] dark:text-[#848E9F]">
-                  {t('noBudgetSet')}
-                </p>
-              )}
-            </div>
-
-            {/* Dual bar: Actual vs Projected against Budget */}
-            {forecast.availableBudgetPaise !== null && forecast.availableBudgetPaise > 0 && (
-              <div className="mt-4">
-                <div className="h-2.5 w-full rounded-full bg-[#EEF1F5] dark:bg-[#232833] overflow-hidden relative">
-                  <div
-                    className={`h-full rounded-full transition-all ${
-                      forecast.isEarlyOverspendWarning
-                        ? 'bg-rose-500/40 dark:bg-rose-400/35'
-                        : 'bg-[#0A875D]/35 dark:bg-[#2EE6A6]/35'
-                    }`}
-                    style={{ width: `${Math.min(100, forecastRatio)}%` }}
-                  />
-                  <div
-                    className={`h-full rounded-full absolute top-0 left-0 ${
-                      forecast.isEarlyOverspendWarning
-                        ? 'bg-rose-600 dark:bg-rose-400'
-                        : 'bg-[#0A875D] dark:bg-[#2EE6A6]'
-                    }`}
-                    style={{ width: `${actualRatio}%` }}
-                  />
-                </div>
-                <div className="mt-2 flex items-center justify-between text-xs font-mono text-[#6B7280] dark:text-[#848E9F] tabular-nums">
-                  <span>
-                    {t('actualLabel')}: {formatINR(forecast.actualSpentPaise, { lang })}
-                  </span>
-                  <span>
-                    {t('budgetLabel')}: {formatINR(forecast.availableBudgetPaise, { lang })}
-                  </span>
-                </div>
-              </div>
-            )}
           </div>
 
-          {/* A + B + C breakdown */}
-          <dl className="mt-5 pt-4 border-t border-[#E4E7EC] dark:border-[#252A34] space-y-2 text-xs">
-            <div className="flex items-center justify-between gap-2">
-              <dt className="text-[#6B7280] dark:text-[#848E9F]">
-                {t('nonRecurringPaceLabel')}
-              </dt>
-              <dd className="font-mono font-medium tabular-nums">
-                {formatINR(forecast.projectedNonRecurringPaise, { lang })}
-              </dd>
-            </div>
-            <div className="flex items-center justify-between gap-2">
-              <dt className="text-[#6B7280] dark:text-[#848E9F]">
-                {t('recurringRecordedLabel')}
-              </dt>
-              <dd className="font-mono font-medium tabular-nums">
-                {formatINR(forecast.recurringInMonthPaise, { lang })}
-              </dd>
-            </div>
-            <div className="flex items-center justify-between gap-2">
-              <dt className="text-[#6B7280] dark:text-[#848E9F]">
-                {t('unpaidRenewalsLabel')}
-              </dt>
-              <dd className="font-mono font-medium tabular-nums">
-                {formatINR(forecast.unpaidRenewalsDuePaise, { lang })}
-              </dd>
-            </div>
-          </dl>
-        </section>
-      </div>
-
-      {/* Second Row: Monthly Burn + Insight + Budget Alerts */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-        {/* Monthly Burn */}
-        <section className="rounded-2xl bg-white dark:bg-[#15181E] border border-[#E4E7EC] dark:border-[#252A34] p-5 flex flex-col justify-between">
-          <div>
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="text-sm font-semibold text-[#4B5563] dark:text-[#9AA3B2]">
-                {t('monthlyBurnTitle')}
-              </h2>
-              <Repeat className="w-4 h-4 text-[#6B7280] dark:text-[#848E9F]" aria-hidden="true" />
-            </div>
-            <div
-              data-testid="overview-monthly-burn"
-              className="mt-3 font-mono text-2xl font-bold tabular-nums"
+          {/* Live Daily Cumulative Burn-Rate SVG Curve */}
+          <div className="w-full rounded-xl bg-[#F8F7F4] dark:bg-[#090C14] border border-[#E6E4DD] dark:border-[#1E293B] p-3">
+            <svg
+              viewBox={`0 0 ${burnCurveData.W} ${burnCurveData.H}`}
+              className="w-full h-36 overflow-visible"
+              role="img"
+              aria-label="Daily cumulative spending and month-end forecast trajectory"
             >
-              {formatINR(monthlyBurnPaise, { lang })}
+              <defs>
+                <linearGradient id="paceBurnArea" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="#6366F1" stopOpacity="0.22" />
+                  <stop offset="100%" stopColor="#6366F1" stopOpacity="0.01" />
+                </linearGradient>
+              </defs>
+
+              {/* Subtle grid lines */}
+              <line x1="12" y1="45" x2="428" y2="45" stroke="currentColor" className="text-[#E6E4DD] dark:text-[#1E293B]" strokeWidth="1" />
+              <line x1="12" y1="90" x2="428" y2="90" stroke="currentColor" className="text-[#E6E4DD] dark:text-[#1E293B]" strokeWidth="1" />
+
+              {/* Budget Ceiling Line */}
+              {burnCurveData.budgetY !== null && (
+                <line
+                  x1="12"
+                  y1={burnCurveData.budgetY}
+                  x2="428"
+                  y2={burnCurveData.budgetY}
+                  stroke="#B45309"
+                  strokeWidth="1.5"
+                  strokeDasharray="5 4"
+                />
+              )}
+
+              {/* Area fill under actual spend */}
+              {burnCurveData.areaPath && (
+                <path d={burnCurveData.areaPath} fill="url(#paceBurnArea)" />
+              )}
+
+              {/* Solid actual spend curve */}
+              {burnCurveData.actualPath && (
+                <path
+                  d={burnCurveData.actualPath}
+                  fill="none"
+                  stroke="#4338CA"
+                  strokeWidth="2.8"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              )}
+
+              {/* Projected dashed curve */}
+              <path
+                d={burnCurveData.projectedPath}
+                fill="none"
+                stroke={forecast.isEarlyOverspendWarning ? '#BE123C' : '#0EA5E9'}
+                strokeWidth="2.4"
+                strokeDasharray="6 5"
+                strokeLinecap="round"
+              />
+
+              {/* Today Marker */}
+              <circle
+                cx={burnCurveData.lastActualX}
+                cy={burnCurveData.lastActualY}
+                r="4.5"
+                fill="#4338CA"
+                stroke="#FFFFFF"
+                strokeWidth="2"
+              />
+              {/* Month-End Projected Marker */}
+              <circle
+                cx={burnCurveData.projectedEndX}
+                cy={burnCurveData.projectedEndY}
+                r="4"
+                fill={forecast.isEarlyOverspendWarning ? '#BE123C' : '#0EA5E9'}
+              />
+            </svg>
+            <div className="flex items-center justify-between text-[11px] font-mono text-[#64748B] dark:text-[#94A3B8] px-2 pt-1">
+              <span>Day 1</span>
+              <span>
+                Today (Day {burnCurveData.currentDay})
+              </span>
+              <span>Day {burnCurveData.totalDays}</span>
             </div>
-            <div className="mt-1.5 text-xs text-[#6B7280] dark:text-[#848E9F] flex items-center gap-2">
-              <span>{t('activeCountLabel', { count: activeSubCount })}</span>
-              <span aria-hidden="true">·</span>
-              <span className="font-mono tabular-nums">
-                {t('annualCommitmentLabel', {
-                  amount: formatINR(yearlyCommitmentPaise, { lang }),
-                })}
+          </div>
+
+          {/* Transparent A + B + C Formula Strip */}
+          <div className="grid grid-cols-3 gap-3 text-xs pt-1">
+            <div className="p-2.5 rounded-xl bg-[#F8F7F4] dark:bg-[#171F30]">
+              <span className="text-[#64748B] dark:text-[#94A3B8] block truncate">
+                A · {t('nonRecurringPaceLabel')}
+              </span>
+              <span className="monetary-value font-mono font-bold text-sm mt-0.5 block">
+                {formatINR(forecast.projectedNonRecurringPaise, { showDecimals: 'never', lang })}
+              </span>
+            </div>
+            <div className="p-2.5 rounded-xl bg-[#F8F7F4] dark:bg-[#171F30]">
+              <span className="text-[#64748B] dark:text-[#94A3B8] block truncate">
+                B · {t('recurringRecordedLabel')}
+              </span>
+              <span className="monetary-value font-mono font-bold text-sm mt-0.5 block">
+                {formatINR(forecast.recurringInMonthPaise, { showDecimals: 'never', lang })}
+              </span>
+            </div>
+            <div className="p-2.5 rounded-xl bg-[#F8F7F4] dark:bg-[#171F30]">
+              <span className="text-[#64748B] dark:text-[#94A3B8] block truncate">
+                C · {t('unpaidRenewalsLabel')}
+              </span>
+              <span className="monetary-value font-mono font-bold text-sm mt-0.5 block">
+                {formatINR(forecast.unpaidRenewalsDuePaise, { showDecimals: 'never', lang })}
               </span>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={() => setActiveScreen('subscriptions')}
-            className="mt-4 pt-3 border-t border-[#E4E7EC] dark:border-[#252A34] text-xs font-semibold text-[#0A875D] dark:text-[#2EE6A6] hover:underline flex items-center justify-between cursor-pointer"
-          >
-            <span>{t('navSubscriptions')}</span>
-            <ArrowRight className="w-3.5 h-3.5" />
-          </button>
-        </section>
-
-        {/* Budget Alerts */}
-        <section className="rounded-2xl bg-white dark:bg-[#15181E] border border-[#E4E7EC] dark:border-[#252A34] p-5 flex flex-col justify-between">
-          <div>
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="text-sm font-semibold text-[#4B5563] dark:text-[#9AA3B2]">
-                {t('budgetAlertsTitle')}
-              </h2>
-              <AlertTriangle
-                className={`w-4 h-4 ${
-                  budgetsSummary.alerts.length > 0
-                    ? 'text-amber-600 dark:text-amber-400'
-                    : 'text-[#6B7280] dark:text-[#848E9F]'
-                }`}
-                aria-hidden="true"
-              />
-            </div>
-
-            {budgetsSummary.alerts.length === 0 ? (
-              <p className="mt-3 text-sm text-[#4B5563] dark:text-[#9AA3B2]">
-                {t('allBudgetsHealthy')}
-              </p>
-            ) : (
-              <ul className="mt-3 space-y-2.5">
-                {budgetsSummary.alerts.slice(0, 3).map((alert) => {
-                  const isExceeded = alert.status === 'exceeded';
-                  const name =
-                    alert.scope === 'overall'
-                      ? t('overallMonthlyBudget')
-                      : translateCategory(lang, alert.scope);
-                  const pct = Math.round(alert.evaluation.percentUsed ?? 100);
-                  return (
-                    <li
-                      key={alert.scope}
-                      className="flex items-center justify-between gap-3 text-sm"
-                    >
-                      <div className="min-w-0">
-                        <span className="font-medium truncate block">{name}</span>
-                        <span
-                          className={`text-xs font-medium ${
-                            isExceeded
-                              ? 'text-rose-600 dark:text-rose-400'
-                              : 'text-amber-600 dark:text-amber-400'
-                          }`}
-                        >
-                          {isExceeded ? t('statusExceeded') : t('statusWarning')}
-                        </span>
-                      </div>
-                      <span className="font-mono text-xs font-semibold tabular-nums whitespace-nowrap">
-                        {pct}% · {formatINR(alert.evaluation.spentPaise, { lang })}
-                      </span>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </div>
-          <button
-            type="button"
-            onClick={() => setActiveScreen('budgets')}
-            className="mt-4 pt-3 border-t border-[#E4E7EC] dark:border-[#252A34] text-xs font-semibold text-[#0A875D] dark:text-[#2EE6A6] hover:underline flex items-center justify-between cursor-pointer"
-          >
-            <span>{t('navBudgets')}</span>
-            <ArrowRight className="w-3.5 h-3.5" />
-          </button>
-        </section>
-
-        {/* Data-Driven Insight */}
-        <section className="md:col-span-2 lg:col-span-1 rounded-2xl bg-white dark:bg-[#15181E] border border-[#E4E7EC] dark:border-[#252A34] p-5 flex flex-col justify-between">
-          <div>
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="text-sm font-semibold text-[#4B5563] dark:text-[#9AA3B2]">
-                {t('insightTitle')}
-              </h2>
-              <Lightbulb
-                className="w-4 h-4 text-[#0A875D] dark:text-[#2EE6A6]"
-                aria-hidden="true"
-              />
-            </div>
-            <p className="mt-3 text-sm leading-relaxed text-[#10141B] dark:text-[#E5E9F0]">
-              {insightText}
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => setActiveScreen('analytics')}
-            className="mt-4 pt-3 border-t border-[#E4E7EC] dark:border-[#252A34] text-xs font-semibold text-[#0A875D] dark:text-[#2EE6A6] hover:underline flex items-center justify-between cursor-pointer"
-          >
-            <span>{t('navAnalytics')}</span>
-            <TrendingUp className="w-3.5 h-3.5" />
-          </button>
         </section>
       </div>
 
-      {/* Wealth & Obligations Strip: Accounts Net Worth, Savings Goals, Upcoming Bills */}
-      <section className="rounded-2xl bg-white dark:bg-[#15181E] border border-[#E4E7EC] dark:border-[#252A34] p-5 grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-[#E4E7EC] dark:divide-[#252A34]">
-        <div className="pb-4 sm:pb-0 sm:pr-5 flex flex-col justify-between">
+      {/* BENTO ROW 2: Financial Health Score + Subscription Burn + Active Budget Alerts */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+        {/* Financial Health Score Card */}
+        <section className="pace-card rounded-2xl p-5 flex flex-col justify-between space-y-3">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold text-[#475569] dark:text-[#94A3B8]">
+              {t('healthScoreTitle')}
+            </span>
+            <ShieldCheck className="w-4 h-4 text-[#4338CA] dark:text-[#818CF8]" />
+          </div>
+          <div className="flex items-baseline gap-2.5">
+            <span className={`font-mono text-3xl font-extrabold ${healthColor}`}>
+              {healthSummary.score}
+            </span>
+            <span className="text-xs text-[#64748B] dark:text-[#94A3B8]">/ 100 · {healthSummary.grade}</span>
+          </div>
+          <p className="text-xs text-[#475569] dark:text-[#94A3B8] leading-relaxed">
+            {healthSummary.tip}
+          </p>
+          <div className="flex items-center justify-between text-[11px] font-mono text-[#64748B] dark:text-[#94A3B8] pt-2 border-t border-[#E6E4DD] dark:border-[#1E293B]">
+            <span>Needs {healthSummary.fiftyThirtyTwenty.needsPct}%</span>
+            <span>Wants {healthSummary.fiftyThirtyTwenty.wantsPct}%</span>
+            <span>Saved {healthSummary.fiftyThirtyTwenty.savingsPct}%</span>
+          </div>
+        </section>
+
+        {/* Monthly Subscription Burn Card */}
+        <section className="pace-card rounded-2xl p-5 flex flex-col justify-between space-y-3">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold text-[#475569] dark:text-[#94A3B8]">
+              {t('monthlyBurnTitle')}
+            </span>
+            <Repeat className="w-4 h-4 text-[#0EA5E9] dark:text-[#38BDF8]" />
+          </div>
           <div>
-            <div className="flex items-center justify-between gap-2 text-xs font-medium text-[#6B7280] dark:text-[#848E9F]">
-              <span>Tracked Net Worth</span>
-              <Landmark className="w-4 h-4 text-[#0A875D] dark:text-[#2EE6A6]" aria-hidden="true" />
+            <div className="monetary-value font-mono text-3xl font-extrabold">
+              {formatINR(monthlyBurnPaise, { showDecimals: 'never', lang })}
             </div>
-            <div className="mt-2 font-mono text-xl font-bold tabular-nums">
-              {formatINR(accountsOverview.netWorthPaise, { lang })}
-            </div>
-            <p className="mt-0.5 text-xs text-[#6B7280] dark:text-[#848E9F]">
-              {accountsOverview.summaries.length} active accounts
+            <p className="text-xs text-[#64748B] dark:text-[#94A3B8] mt-1">
+              {t('annualCommitmentLabel', {
+                amount: formatINR(yearlyCommitmentPaise, { showDecimals: 'never', lang }),
+              })}
             </p>
+          </div>
+          <div className="flex items-center justify-between text-xs pt-2 border-t border-[#E6E4DD] dark:border-[#1E293B]">
+            {wasteReport.pausedAnnualSavingsPaise > 0 ? (
+              <span className="text-[#047857] dark:text-[#34D399] font-medium">
+                Saving{' '}
+                <span className="monetary-value font-mono font-semibold">
+                  {formatINR(wasteReport.pausedAnnualSavingsPaise, { showDecimals: 'never', lang })}
+                </span>
+                /yr paused
+              </span>
+            ) : (
+              <span className="text-[#64748B] dark:text-[#94A3B8]">
+                {t('activeCountLabel', {
+                  count: state.subscriptions.filter((s) => s.status === 'active').length,
+                })}
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={() => setActiveScreen('subscriptions')}
+              className="font-semibold text-[#4338CA] dark:text-[#A5B4FC] hover:underline cursor-pointer"
+            >
+              {t('viewAll')} →
+            </button>
+          </div>
+        </section>
+
+        {/* Active Budget Alerts Card */}
+        <section className="pace-card rounded-2xl p-5 flex flex-col justify-between space-y-3">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold text-[#475569] dark:text-[#94A3B8]">
+              {t('budgetAlertsTitle')}
+            </span>
+            <AlertTriangle
+              className={`w-4 h-4 ${
+                budgetsSummary.alerts.length > 0
+                  ? 'text-[#B45309] dark:text-[#FBBF24]'
+                  : 'text-[#047857] dark:text-[#34D399]'
+              }`}
+            />
+          </div>
+
+          {budgetsSummary.alerts.length > 0 ? (
+            <div className="space-y-2">
+              {budgetsSummary.alerts.slice(0, 3).map((al) => (
+                <button
+                  key={al.scope}
+                  type="button"
+                  onClick={() =>
+                    al.scope === 'overall'
+                      ? setActiveScreen('budgets')
+                      : navigateToTransactionsFiltered(al.scope)
+                  }
+                  className="w-full flex items-center justify-between text-xs py-1.5 hover:underline cursor-pointer text-left"
+                >
+                  <span className="font-semibold">
+                    {al.scope === 'overall'
+                      ? t('overallMonthlyBudget')
+                      : translateCategory(lang, al.scope)}
+                  </span>
+                  <span
+                    className={`font-mono font-bold ${
+                      al.status === 'exceeded'
+                        ? 'text-[#BE123C] dark:text-[#FB7185]'
+                        : 'text-[#B45309] dark:text-[#FBBF24]'
+                    }`}
+                  >
+                    {Math.round(al.evaluation.percentUsed ?? 0)}% ·{' '}
+                    {al.status === 'exceeded' ? t('statusExceeded') : t('statusWarning')}
+                  </span>
+                </button>
+              ))}
+            </div>
+          ) : (
+            <div className="flex items-center gap-2 text-xs text-[#047857] dark:text-[#34D399] py-2">
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+              <span>{t('allBudgetsHealthy')}</span>
+            </div>
+          )}
+
+          <div className="flex items-center justify-end text-xs pt-2 border-t border-[#E6E4DD] dark:border-[#1E293B]">
+            <button
+              type="button"
+              onClick={() => setActiveScreen('budgets')}
+              className="font-semibold text-[#4338CA] dark:text-[#A5B4FC] hover:underline cursor-pointer"
+            >
+              {t('navBudgets')} →
+            </button>
+          </div>
+        </section>
+      </div>
+
+      {/* Recurring Expense Auto-Detection Suggestion Banner (Deterministic) */}
+      {detectedSubs.length > 0 && (
+        <div className="pace-card rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3 bg-[#EEF2FF]/60 dark:bg-[#6366F1]/10 border-[#4338CA]/25 dark:border-[#6366F1]/30">
+          <div className="flex items-center gap-3 text-xs sm:text-sm">
+            <Sparkles className="w-4 h-4 text-[#4338CA] dark:text-[#A5B4FC] shrink-0" />
+            <span>
+              <strong>Recurring expense detected:</strong> &ldquo;{detectedSubs[0].suggestedName}&rdquo; appeared across{' '}
+              {detectedSubs[0].occurrences} months (~
+              <span className="monetary-value font-mono font-semibold">
+                {formatINR(detectedSubs[0].averageAmountPaise, { showDecimals: 'never', lang })}
+              </span>
+              ). Track it on Renewal Radar?
+            </span>
           </div>
           <button
             type="button"
-            onClick={() => setActiveScreen('accounts')}
-            className="mt-3 text-xs font-semibold text-[#0A875D] dark:text-[#2EE6A6] hover:underline inline-flex items-center gap-1 cursor-pointer self-start"
+            onClick={() =>
+              openSubscriptionModal(null, {
+                name: detectedSubs[0].suggestedName,
+                amountPaise: detectedSubs[0].averageAmountPaise,
+                category: detectedSubs[0].category,
+                cycle: 'monthly',
+                nextRenewalDate: today,
+                status: 'active',
+              })
+            }
+            className="px-3.5 py-2 rounded-xl bg-[#4338CA] dark:bg-[#6366F1] text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
           >
-            <span>Manage accounts</span>
-            <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+            Track as Subscription
           </button>
         </div>
+      )}
 
-        <div className="py-4 sm:py-0 sm:px-5 flex flex-col justify-between">
+      {/* BENTO ROW 3: Accounts / Goals / Bills Quick Strip */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <button
+          type="button"
+          onClick={() => setActiveScreen('accounts')}
+          className="pace-card rounded-2xl p-4 text-left hover:border-[#4338CA] dark:hover:border-[#6366F1] transition-colors cursor-pointer flex items-center justify-between gap-3"
+        >
           <div>
-            <div className="flex items-center justify-between gap-2 text-xs font-medium text-[#6B7280] dark:text-[#848E9F]">
-              <span>Savings Goals</span>
-              <PiggyBank className="w-4 h-4 text-[#0A875D] dark:text-[#2EE6A6]" aria-hidden="true" />
-            </div>
-            <div className="mt-2 font-mono text-xl font-bold tabular-nums">
-              {formatINR(goalsSummary.totalSavedPaise, { lang })}
-            </div>
-            <p className="mt-0.5 text-xs text-[#6B7280] dark:text-[#848E9F] font-mono tabular-nums">
-              {goalsSummary.overallProgressPercent}% of {formatINR(goalsSummary.totalTargetPaise, { lang })}
-            </p>
+            <span className="text-xs text-[#64748B] dark:text-[#94A3B8] block">Tracked Net Worth</span>
+            <span className="monetary-value font-mono text-lg font-bold">
+              {formatINR(accountsOverview.netWorthPaise, { showDecimals: 'never', lang })}
+            </span>
           </div>
-          <button
-            type="button"
-            onClick={() => setActiveScreen('goals')}
-            className="mt-3 text-xs font-semibold text-[#0A875D] dark:text-[#2EE6A6] hover:underline inline-flex items-center gap-1 cursor-pointer self-start"
-          >
-            <span>View goals</span>
-            <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
-          </button>
-        </div>
+          <CreditCard className="w-5 h-5 text-[#4338CA] dark:text-[#818CF8]" />
+        </button>
 
-        <div className="pt-4 sm:pt-0 sm:pl-5 flex flex-col justify-between">
+        <button
+          type="button"
+          onClick={() => setActiveScreen('goals')}
+          className="pace-card rounded-2xl p-4 text-left hover:border-[#4338CA] dark:hover:border-[#6366F1] transition-colors cursor-pointer flex items-center justify-between gap-3"
+        >
           <div>
-            <div className="flex items-center justify-between gap-2 text-xs font-medium text-[#6B7280] dark:text-[#848E9F]">
-              <span>Bills Due Soon</span>
-              <Receipt
-                className={`w-4 h-4 ${
-                  upcomingBills.length > 0
-                    ? 'text-amber-600 dark:text-amber-400'
-                    : 'text-[#6B7280] dark:text-[#848E9F]'
-                }`}
-                aria-hidden="true"
-              />
-            </div>
-            <div className="mt-2 font-mono text-xl font-bold tabular-nums">
-              {formatINR(upcomingBillsTotalPaise, { lang })}
-            </div>
-            <p className="mt-0.5 text-xs text-[#6B7280] dark:text-[#848E9F]">
-              {upcomingBills.length === 0
-                ? 'No overdue or upcoming bills'
-                : `${upcomingBills.length} unpaid bill${upcomingBills.length > 1 ? 's' : ''} due soon`}
-            </p>
+            <span className="text-xs text-[#64748B] dark:text-[#94A3B8] block">Savings Goals Funded</span>
+            <span className="monetary-value font-mono text-lg font-bold">
+              {formatINR(goalsSummary.totalSavedPaise, { showDecimals: 'never', lang })}
+              <span className="text-xs font-normal text-[#64748B] ml-1.5">
+                ({goalsSummary.overallProgressPercent}%)
+              </span>
+            </span>
           </div>
-          <button
-            type="button"
-            onClick={() => setActiveScreen('bills')}
-            className="mt-3 text-xs font-semibold text-[#0A875D] dark:text-[#2EE6A6] hover:underline inline-flex items-center gap-1 cursor-pointer self-start"
-          >
-            <span>Open bills</span>
-            <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
-          </button>
-        </div>
-      </section>
+          <Target className="w-5 h-5 text-[#047857] dark:text-[#34D399]" />
+        </button>
 
-      {/* Third Row: Upcoming Renewals & Recent Transactions */}
+        <button
+          type="button"
+          onClick={() => setActiveScreen('bills')}
+          className="pace-card rounded-2xl p-4 text-left hover:border-[#4338CA] dark:hover:border-[#6366F1] transition-colors cursor-pointer flex items-center justify-between gap-3"
+        >
+          <div>
+            <span className="text-xs text-[#64748B] dark:text-[#94A3B8] block">Upcoming Bills</span>
+            <span className="font-mono text-lg font-bold">
+              {unpaidBillsCount} unpaid
+            </span>
+          </div>
+          <Receipt className="w-5 h-5 text-[#B45309] dark:text-[#FBBF24]" />
+        </button>
+      </div>
+
+      {/* BENTO ROW 4: Upcoming Renewals + Recent Transactions */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        {/* Upcoming Renewals (Due within 7 days & Overdue) */}
-        <section className="lg:col-span-5 rounded-2xl bg-white dark:bg-[#15181E] border border-[#E4E7EC] dark:border-[#252A34] p-5">
-          <div className="flex items-center justify-between gap-2 pb-3 border-b border-[#E4E7EC] dark:border-[#252A34]">
-            <h2 className="text-sm font-semibold text-[#10141B] dark:text-[#F3F5F8]">
+        {/* Upcoming Renewals */}
+        <section className="lg:col-span-5 pace-card rounded-2xl p-5 flex flex-col justify-between space-y-4">
+          <div className="flex items-center justify-between">
+            <h2 className="font-display text-base font-bold flex items-center gap-2">
+              <CalendarClock className="w-4 h-4 text-[#B45309] dark:text-[#FBBF24]" />
               {t('upcomingRenewalsTitle')}
             </h2>
             <button
               type="button"
               onClick={() => setActiveScreen('subscriptions')}
-              className="text-xs font-medium text-[#0A875D] dark:text-[#2EE6A6] hover:underline cursor-pointer whitespace-nowrap"
+              className="text-xs font-semibold text-[#4338CA] dark:text-[#A5B4FC] hover:underline cursor-pointer"
             >
               {t('viewAll')}
             </button>
           </div>
 
-          {upcomingRenewals.length === 0 ? (
-            <p className="py-8 text-center text-sm text-[#6B7280] dark:text-[#848E9F]">
+          {upcomingRenewals.length > 0 ? (
+            <div className="divide-y divide-[#E6E4DD] dark:divide-[#1E293B]">
+              {upcomingRenewals.slice(0, 4).map(({ subscription, info }) => (
+                <div key={subscription.id} className="py-3 flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold truncate">{subscription.name}</p>
+                    <p
+                      className={`text-xs ${
+                        info.urgency === 'overdue'
+                          ? 'text-[#BE123C] dark:text-[#FB7185] font-semibold'
+                          : 'text-[#B45309] dark:text-[#FBBF24]'
+                      }`}
+                    >
+                      {info.urgency === 'overdue'
+                        ? t('overdueByDays', { days: Math.abs(info.daysUntil ?? 0) })
+                        : info.daysUntil === 0
+                          ? t('dueToday')
+                          : t('dueInDays', { days: info.daysUntil ?? 0 })}{' '}
+                      · {formatShortDate(subscription.nextRenewalDate, lang)}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2.5 shrink-0">
+                    <span className="monetary-value font-mono text-sm font-bold">
+                      {formatINR(subscription.amountPaise, { lang })}
+                    </span>
+                    {info.isEligibleToMarkPaid && (
+                      <button
+                        type="button"
+                        onClick={() => paySubscriptionNow(subscription.id)}
+                        className="px-3 py-1.5 min-h-[34px] rounded-lg bg-[#4338CA] hover:bg-[#3730A3] dark:bg-[#6366F1] dark:hover:bg-[#818CF8] text-white text-xs font-semibold transition-colors cursor-pointer"
+                      >
+                        {t('markPaid')}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="text-sm text-[#64748B] dark:text-[#94A3B8] py-6 text-center">
               {t('noUpcomingRenewals')}
             </p>
-          ) : (
-            <ul className="divide-y divide-[#E4E7EC] dark:divide-[#252A34]">
-              {upcomingRenewals.map(({ subscription, info }) => {
-                const isOverdue = info.urgency === 'overdue';
-                const statusLabel = isOverdue
-                  ? t('overdueByDays', { days: Math.abs(info.daysUntil ?? 1) })
-                  : info.daysUntil === 0
-                    ? t('dueToday')
-                    : t('dueInDays', { days: info.daysUntil ?? 1 });
-
-                return (
-                  <li
-                    key={subscription.id}
-                    className="py-3.5 flex items-center justify-between gap-3"
-                  >
-                    <div className="min-w-0">
-                      <div className="text-sm font-semibold truncate">
-                        {subscription.name}
-                      </div>
-                      <div className="mt-0.5 text-xs flex flex-wrap items-center gap-1.5 text-[#6B7280] dark:text-[#848E9F]">
-                        <span
-                          className={`font-medium ${
-                            isOverdue
-                              ? 'text-rose-600 dark:text-rose-400'
-                              : 'text-amber-600 dark:text-amber-400'
-                          }`}
-                        >
-                          {statusLabel}
-                        </span>
-                        <span aria-hidden="true">·</span>
-                        <span>{formatDisplayDate(subscription.nextRenewalDate, lang, 'short')}</span>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-3 shrink-0">
-                      <span className="font-mono text-sm font-semibold tabular-nums">
-                        {formatINR(subscription.amountPaise, { lang })}
-                      </span>
-                      {info.isEligibleToMarkPaid && (
-                        <button
-                          type="button"
-                          onClick={() => paySubscriptionNow(subscription.id)}
-                          aria-label={`${t('markPaid')} ${subscription.name}`}
-                          className="min-h-[36px] px-3 py-1.5 rounded-lg bg-[#0A875D] hover:bg-[#08714D] dark:bg-[#2EE6A6] dark:hover:bg-[#24D396] text-white dark:text-[#062017] text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer"
-                        >
-                          {t('markPaid')}
-                        </button>
-                      )}
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
           )}
         </section>
 
         {/* Recent Transactions */}
-        <section className="lg:col-span-7 rounded-2xl bg-white dark:bg-[#15181E] border border-[#E4E7EC] dark:border-[#252A34] p-5">
-          <div className="flex items-center justify-between gap-2 pb-3 border-b border-[#E4E7EC] dark:border-[#252A34]">
-            <h2 className="text-sm font-semibold text-[#10141B] dark:text-[#F3F5F8]">
+        <section className="lg:col-span-7 pace-card rounded-2xl p-5 flex flex-col justify-between space-y-4">
+          <div className="flex items-center justify-between">
+            <h2 className="font-display text-base font-bold flex items-center gap-2">
+              <TrendingUp className="w-4 h-4 text-[#4338CA] dark:text-[#818CF8]" />
               {t('recentTransactionsTitle')}
             </h2>
             <button
               type="button"
               onClick={() => setActiveScreen('transactions')}
-              className="text-xs font-medium text-[#0A875D] dark:text-[#2EE6A6] hover:underline cursor-pointer whitespace-nowrap"
+              className="inline-flex items-center gap-1 text-xs font-semibold text-[#4338CA] dark:text-[#A5B4FC] hover:underline cursor-pointer"
             >
-              {t('viewAll')}
+              {t('viewAll')} <ArrowRight className="w-3.5 h-3.5" />
             </button>
           </div>
 
-          {recentTransactions.length === 0 ? (
-            <div className="py-10 text-center">
-              <p className="text-sm text-[#6B7280] dark:text-[#848E9F]">
-                {t('noTransactionsYet')}
-              </p>
-              <button
-                type="button"
-                onClick={() => openQuickAdd(null)}
-                className="mt-3 min-h-[44px] px-4 py-2 rounded-xl bg-[#0A875D] dark:bg-[#2EE6A6] text-white dark:text-[#062017] text-sm font-semibold cursor-pointer"
-              >
-                {t('logFirstTransaction')}
-              </button>
-            </div>
-          ) : (
-            <ul className="divide-y divide-[#E4E7EC] dark:divide-[#252A34]">
-              {recentTransactions.map((tx) => (
-                <li
-                  key={tx.id}
-                  className="py-3 flex items-center justify-between gap-3"
-                >
+          {recentTxs.length > 0 ? (
+            <div className="divide-y divide-[#E6E4DD] dark:divide-[#1E293B]">
+              {recentTxs.map((tx) => (
+                <div key={tx.id} className="py-3 flex items-center justify-between gap-3">
                   <div className="min-w-0">
-                    <div className="text-sm font-medium truncate inline-flex items-center gap-1.5">
-                      {tx.type === 'transfer' && (
-                        <ArrowLeftRight className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" aria-hidden="true" />
-                      )}
-                      <span className="truncate">{tx.note || translateCategory(lang, tx.category)}</span>
-                    </div>
-                    <div className="mt-0.5 text-xs text-[#6B7280] dark:text-[#848E9F] flex flex-wrap items-center gap-1.5">
-                      <span>{translateCategory(lang, tx.category)}</span>
-                      <span aria-hidden="true">·</span>
-                      <span className="font-mono tabular-nums">
-                        {formatDisplayDate(tx.date, lang, 'short')}
-                      </span>
-                      {tx.recurring && (
-                        <>
-                          <span aria-hidden="true">·</span>
-                          <span>{t('recurring')}</span>
-                        </>
-                      )}
-                    </div>
+                    <p className="text-sm font-semibold truncate">
+                      {tx.note || translateCategory(lang, tx.category)}
+                    </p>
+                    <p className="text-xs text-[#64748B] dark:text-[#94A3B8]">
+                      {translateCategory(lang, tx.category)} · {formatShortDate(tx.date, lang)}
+                      {tx.recurring ? ` · ${t('recurring')}` : ''}
+                    </p>
                   </div>
-                  <div
-                    className={`font-mono text-sm font-semibold tabular-nums whitespace-nowrap ${
+                  <span
+                    className={`monetary-value font-mono text-sm font-bold shrink-0 ${
                       tx.type === 'income'
-                        ? 'text-[#0A875D] dark:text-[#2EE6A6]'
+                        ? 'text-[#047857] dark:text-[#34D399]'
                         : tx.type === 'transfer'
-                          ? 'text-sky-600 dark:text-sky-400'
-                          : 'text-[#10141B] dark:text-[#F3F5F8]'
+                          ? 'text-[#0EA5E9] dark:text-[#38BDF8]'
+                          : 'text-[#0F172A] dark:text-[#F8FAFC]'
                     }`}
                   >
                     {tx.type === 'income' ? '+' : tx.type === 'transfer' ? '⇄ ' : '-'}
                     {formatINR(tx.amountPaise, { lang })}
-                  </div>
-                </li>
+                  </span>
+                </div>
               ))}
-            </ul>
+            </div>
+          ) : (
+            <div className="py-8 text-center space-y-3">
+              <p className="text-sm text-[#64748B] dark:text-[#94A3B8]">{t('noTransactionsYet')}</p>
+              <button
+                type="button"
+                onClick={() => openQuickAdd(null)}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#4338CA] dark:bg-[#6366F1] text-white text-xs font-semibold cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                {t('logFirstTransaction')}
+              </button>
+            </div>
           )}
         </section>
       </div>
